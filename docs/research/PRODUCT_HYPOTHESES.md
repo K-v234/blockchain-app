@@ -1,114 +1,104 @@
 # ShadowChain — Product Hypotheses
 
-**Status:** Hypotheses for validation; no product selection approved  
-**Version:** 0.1
+**Status:** No product selected; hypotheses under validation  
+**Version:** 0.2
 
-## Executive position
+## Executive decision
 
-The public research shows meaningful pain in digital-asset payments and tokenisation, but much of the reported pain concerns regulatory certainty, ecosystem reach, integration with existing systems and liquidity. These are not automatically solved by a new Layer-1.
+The previous broad hypothesis of a rail-neutral transaction operations and assurance platform is **not sufficiently differentiated**. Public product material shows substantial existing coverage from Fireblocks, Bridge, Merge, Cryptio, EY Blockchain Analyzer, TRES, Bitwave and Allium.
 
-The next step is to test a product hypothesis above existing settlement rails before committing to new consensus infrastructure.
+Do not build a generic payment orchestration, blockchain analytics or digital-asset reconciliation product.
 
-## H1 — Rail-neutral transaction operations and assurance
+The only narrower hypothesis retained for customer discovery is H5: provider-neutral settlement evidence across multiple independently selected payment/orchestration stacks. This is unproven and may also be solved by existing providers or custom enterprise software.
 
-**Priority for customer discovery: highest**
+A new Layer-1 is not approved.
 
-### Hypothesis
-Fintechs, payment service providers (PSPs) or treasury technology firms that use multiple digital-asset payment providers or settlement rails may lack a consistent way to:
-- Normalise transaction and payment lifecycle events across providers.
-- Independently verify relevant on-chain settlement claims where cryptographic verification is available.
-- Reconcile payment instructions, provider events, chain events and enterprise records.
-- Detect missing, duplicated, delayed, reverted or inconsistent settlement states.
-- Manage exceptions and generate an auditable evidence trail.
-- Integrate these workflows into existing ERP/TMS or payment operations interfaces.
+For competitor detail, see [Competitive Landscape](COMPETITIVE_LANDSCAPE.md) and [Hypothesis Reassessment](HYPOTHESIS_REASSESSMENT.md).
 
-### Initial target segment to test
-Mid-sized PSPs, fintech infrastructure providers and treasury software integrators that already operate more than one digital-asset settlement rail or provider.
+## H1 — Generic rail-neutral payment operations and assurance
 
-This is a proposed interview segment, not a validated market.
+**Decision: NO-GO as currently framed.**
 
-### Possible first product form
-A read-only API, SDK and operator console that:
-1. Ingests transaction identifiers and events from selected providers and public networks.
-2. Normalises lifecycle states without hiding source-specific finality semantics.
-3. Verifies selected transaction or state claims using documented chain-specific methods.
-4. Reconciles external payment instructions with provider and ledger events.
-5. Raises explicit exceptions and exports signed evidence records.
+The hypothesis proposed normalising transaction events, tracking lifecycle status, reconciling payment instructions and provider/chain events, detecting exceptions and producing audit evidence.
 
-### Explicit non-goals for an initial proof of concept
-- Holding customer funds or private keys.
-- Initiating or executing payments.
-- Issuing stablecoins or tokenised deposits.
-- Replacing a bank, custodian, payment provider, chain, bridge or ERP.
-- Claiming regulatory compliance by software alone.
-- Claiming that all chains provide equivalent finality or proof guarantees.
+This capability set overlaps with:
+- Fireblocks payments and financial data.
+- Bridge stablecoin orchestration.
+- Merge payments, treasury and reconciliation.
+- Cryptio, TRES, Bitwave and EY for accounting, independent reconciliation and audit evidence.
+- Allium for multi-chain data infrastructure.
 
-### What must be validated
-- Does the workflow occur repeatedly?
-- Is the pain costly enough to justify a separate product?
-- Are customers using spreadsheets, custom scripts or multiple consoles today?
-- Do existing providers already provide sufficient reconciliation and evidence?
-- Can a small vendor integrate with systems safely and economically?
-- Who pays: PSP operations, finance, risk, IT, a bank partner or a software integrator?
+A market may still contain underserved segments, but the generic product concept is not a defensible differentiation thesis.
 
 ## H2 — Cross-chain message verification protocol
 
-**Priority for discovery: medium**
+**Decision: Research only.**
 
-### Hypothesis
-A defined application category may require verification policies or evidence types not met by its current interoperability provider.
-
-### Existing alternatives
-CCIP supports Cross-Chain Verifiers and configurable policies. IBC provides counterparty light-client verification and alternative client models. Hyperlane supports configurable ISMs.
-
-### Validation requirement
-Find a specific supported-chain or trust-model gap with a real user and demonstrate why an existing protocol cannot be configured to meet it.
-
-Do not build a generic bridge or message protocol.
+Existing systems include CCIP, IBC and Hyperlane with different verification and trust models. Identify a concrete unsupported use case before considering a protocol implementation.
 
 ## H3 — Institutional shared settlement network
 
-**Priority for discovery: low until a participant group is identified**
+**Decision: No-go until a defined participant group and trust model are identified.**
+
+Permissioned and hybrid settlement approaches already exist. Do not assume that a public permissionless L1 is appropriate.
+
+## H4 — Post-quantum proof-first public Layer-1
+
+**Decision: Long-term research only.**
+
+Cryptographic agility and post-quantum migration are relevant design considerations. They do not independently demonstrate demand for a new public network.
+
+## H5 — Provider-neutral settlement evidence across independently selected platforms
+
+**Decision: Open research question; interview first.**
 
 ### Hypothesis
-A group of organisations may require a shared settlement state with agreed validator governance, privacy, identity, legal finality and atomic workflows.
+A specific PSP, fintech, marketplace or treasury operator may use several independently selected providers for payment orchestration, banking, custody, chain data or settlement. Its current tools may not provide one neutral, independently checkable evidence view across those providers.
 
-### Existing alternatives
-Partior operates a private permissioned ledger for financial institutions. Kinexys provides institutional deposit and programmable-payment infrastructure. Project Agorá explores a shared programmable platform with central-bank and commercial-bank money.
+### Possible product, only if validated
+- Ingest provider events and source identifiers without altering their original meaning.
+- Preserve provenance and timestamps.
+- Verify selected public-chain claims independently.
+- Model source-specific finality and reorganisation semantics explicitly.
+- Reconcile payment instructions, provider status, blockchain settlement and external references.
+- Produce explainable exceptions and reproducible evidence exports.
 
-### Validation requirement
-Identify a participant group with a real shared workflow and a reason existing banking, permissioned-ledger or public-chain infrastructure cannot meet it.
+### Required differentiation
+It must work across independently selected providers rather than merely consolidating data inside one orchestrator. It must add demonstrable verification or evidence value beyond existing multi-source reconciliation platforms.
 
-Do not assume a public permissionless network is appropriate.
+### Direct competition to test
+Cryptio, TRES, EY Blockchain Analyzer, Bitwave, Fireblocks/TRES, Allium, plus customer-built data warehouses and ERP/TMS integrations.
 
-## H4 — New post-quantum proof-first public Layer-1
+### Validation questions
+1. Do customers actually run more than one orchestration provider in the same workflow?
+2. Why do they use multiple providers—coverage, cost, counterparty requirement, resilience, regulation or history?
+3. What system is currently the source of truth?
+4. Which records cannot be reconciled automatically?
+5. Is the issue missing data, inconsistent lifecycle semantics, lack of proof, vendor lock-in, or organisational process?
+6. What does their current reconciliation vendor already solve?
+7. Who owns the resulting risk and budget?
+8. Would independent verification change a decision or audit outcome?
+9. Can the proposed tool operate read-only?
+10. What specific existing system would it replace or complement?
 
-**Priority for discovery: low as an initial product wedge; retain as a long-term research direction**
+### Kill criteria
+Reject H5 if:
+- A common single provider handles the relevant workflow adequately.
+- An existing reconciliation product already closes the gap.
+- The remaining problem is ordinary custom integration or internal process ownership.
+- There is no buyer or willingness to pilot.
+- Independent proof adds no operational or audit value.
 
-### Hypothesis
-A public network may eventually benefit from explicit cryptographic agility and verifiable state transitions.
+## Product versus protocol decision
 
-### Problem
-Existing networks can upgrade cryptographic schemes. A new chain must still solve user acquisition, validator distribution, security bootstrapping, liquidity, tooling and governance.
+Any validated product must be compared across:
+1. Conventional software / data integration.
+2. A product deployed on an existing Layer-1.
+3. An L2, appchain or permissioned network.
+4. A new independent Layer-1.
 
-### Validation requirement
-Identify a specific workload or asset-lifecycle requirement that cannot be met by upgrading or building on an existing network.
+Choose the least complex architecture that meets the proven requirement.
 
-Post-quantum readiness remains an engineering research requirement, not an adequate standalone customer proposition.
+## Current recommendation
 
-## Comparative assessment
-
-Qualitative desk assessment only. The score is not a measured market size or probability of success.
-
-| Hypothesis | Evidence of problem | Competition | New L1 required? | Discovery priority |
-|---|---|---|---|---|
-| H1: Rail-neutral operations and assurance | Medium–high | High | No, not initially | 1 |
-| H2: Cross-chain verification protocol | Medium | High | Not necessarily | 2 |
-| H3: Institutional shared settlement network | High problem-level evidence | Very high | Possibly, but likely permissioned/hybrid | 3 |
-| H4: New PQ-ready public L1 | Technology rationale exists; buyer unclear | High substitutes | By definition yes, but necessity unproven | 4 |
-
-## Working recommendation
-
-Take H1 into customer discovery first. Keep H2 and H3 as alternatives if interviews reveal different underlying needs. Retain H4 as a research possibility, but do not build the L1 core yet.
-
-If H1 is validated, the first implementation should be a small integration and verification prototype using existing networks and test data. It should be designed to prove or disprove workflow value, not to market an unproven blockchain.
+Do not implement H1. Do not begin H5 coding before customer evidence. Do not build a new Layer-1 or consensus algorithm until an independent shared consensus requirement has been demonstrated.

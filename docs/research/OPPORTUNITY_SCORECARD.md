@@ -1,77 +1,62 @@
 # ShadowChain — Opportunity Scorecard
 
-**Status:** Preliminary desk assessment  
+**Status:** Desk-assessment hypotheses; customer validation outstanding  
 **Date:** 23 December 2026
 
-This scorecard is an evolving decision aid. Scores are qualitative hypotheses, not objective market statistics or probability-of-success estimates.
+This scorecard is a decision aid, not a measured market study.
 
 ## Evaluation criteria
 
-- **Problem evidence:** Is there credible evidence that the problem exists?
-- **Substitute strength:** Can current systems already solve it? A high score means strong alternatives exist.
-- **New Layer-1 necessity:** Does the problem truly require an independent consensus domain?
-- **Differentiation potential:** Can ShadowChain plausibly provide a measurable advantage?
-- **Adoption friction:** How hard will it be to recruit users, providers or validators?
+- **Problem evidence:** public evidence that the problem exists.
+- **Competition:** strength and breadth of existing substitutes; 5 means very strong competition.
+- **New L1 necessity:** whether a new independent consensus domain is demonstrably required.
+- **Differentiation potential:** whether a new entrant could plausibly show a defensible advantage.
+- **Current decision:** what research permits at this stage.
 
-## Candidate comparison
+## Revised comparison
 
-| Opportunity | Problem evidence | Substitute strength | New L1 necessity | Differentiation potential | Adoption friction |
-|---|---:|---:|---:|---:|---:|
-| Generic high-throughput public L1 | 2 | 5 | 1 | 1 | 5 |
-| Rail-neutral payment operations and assurance | 4 | 4 | 1 | 3 | 3 |
-| Cross-chain messaging / bridge protocol | 4 | 5 | 1 | 2 | 5 |
-| Light-client / independent verification tooling | 3 | 4 | 1 | 3 | 3 |
-| Post-quantum migration infrastructure | 3 | 4 | 1 | 3 | 4 |
-| Institutional shared settlement network | 4 | 5 | 2 | 2 | 5 |
-| Formal consensus assurance tooling | 3 | 3 | 1 | 3 | 3 |
+| Candidate | Problem evidence | Competition | New L1 necessity | Differentiation potential | Current decision |
+|---|---:|---:|---:|---:|---|
+| Generic high-throughput public L1 | 2 | 5 | 1 | 1 | Reject as thesis |
+| Generic rail-neutral payment orchestration | 4 | 5 | 1 | 1 | No-go as currently framed |
+| Generic multi-chain reconciliation / assurance | 4 | 5 | 1 | 1 | No-go as currently framed |
+| Cross-chain messaging / bridge protocol | 4 | 5 | 1 | 2 | Research only |
+| Light-client / proof verification tooling | 3 | 4 | 1 | 2 | Investigate a specific gap |
+| Post-quantum migration infrastructure | 3 | 4 | 1 | 3 | Long-term capability research |
+| Institutional shared settlement network | 4 | 5 | 2 | 2 | No-go without participant group |
+| Provider-neutral evidence across independent payment stacks | 2 | 4 | 1 | 3 | Interview-only hypothesis |
+| New proof-first public Layer-1 | 2 | 5 | 1 | 2 | Not approved |
 
-The scores are not direct measurements. "New L1 necessity" is intentionally low when the product can be built on existing networks.
+Scores reflect desk judgement, not market-size or success-probability measurement.
 
-## Evidence behind the current leading hypothesis
+## Direct competition evidence
 
-EY-Parthenon's October 2026 study of 521 senior FI and corporate professionals reports integration and client experience as important to scaling blockchain payments. It reports that 74% of corporates prefer capabilities embedded in existing interfaces, only 9% of relevant FIs expect to build entirely in-house, and 54% cite lack of ERP/TMS integration as a barrier. The study also identifies regulatory uncertainty and limited ecosystem participation as more prominent constraints than technical throughput.
+- Fireblocks describes one API connecting 40+ providers, 60+ currencies and 100+ countries, along with payment infrastructure and financial-data capabilities.
+- Bridge offers a single API across fiat and stablecoin movement, including 10+ blockchains and on/off-ramp services.
+- Merge bundles multi-currency accounts, stablecoin transfers, local payment rails and payment reconciliation.
+- Cryptio markets multi-way on-chain/off-chain reconciliation and independent on-chain data sourced through verified node runners.
+- EY Blockchain Analyzer Reconciler describes independent blockchain data collection from EY nodes, signature validation and reconciliation against client records.
+- TRES describes continuous reconciliation across chains, custodians, exchanges and bank data.
+- Bitwave offers digital-asset accounting, invoice matching and ERP integration.
+- Allium offers multi-chain data APIs and reorganisation handling.
 
-A January 2026 Coinbase/EY institutional investor survey reports 59% citing integration challenges, compared with 14% citing lack of interoperability between blockchains.
+Sources and qualification notes: [Competitive Landscape](COMPETITIVE_LANDSCAPE.md).
 
-These are survey findings, not proof of demand for ShadowChain. Geography, respondent selection and question wording limit generalisation.
+## Current hypothesis
 
-Sources:
-- https://www.ey.com/en_uk/insights/financial-services/seven-signals-shaping-the-next-phase-of-blockchain-payments
-- https://www.ey.com/en_us/financial-services/institutional-digital-assets-survey
+The only retained commercial question is whether an organisation using multiple independently selected orchestration/payment stacks needs a neutral evidence layer across them.
 
-## Existing substitutes
+That question has low evidence so far and strong substitutes. It must be tested by customer interviews before implementation.
 
-- Cross-chain messaging and verification: Chainlink CCIP 2.0, IBC, Hyperlane.
-- Institutional settlement: Partior, J.P. Morgan Kinexys, BIS Project Agorá experimentation.
-- Managed cross-border payments: Ripple Payments.
-- Existing ERP/TMS, custody and payment provider integrations may solve the workflow without new shared consensus.
+## New Layer-1 test
 
-See [Competitive Landscape](COMPETITIVE_LANDSCAPE.md) for documented scope and source links. Provider product claims are treated as self-reported, not independent proof of security or performance.
-
-## Current priority
-
-**H1 — Rail-neutral transaction operations and assurance layer** is the highest-priority hypothesis for interviews, not an approved product.
-
-Target segment to investigate: mid-sized PSPs, fintech infrastructure providers and treasury software integrators already operating multiple digital-asset settlement rails or providers.
-
-Potential workflow:
-- Normalise provider and ledger transaction lifecycle events.
-- Reconcile instructions, provider statuses and ledger settlement.
-- Verify selected on-chain claims.
-- Detect exceptions and export auditable evidence.
-- Integrate with existing operational and finance systems.
-
-The first prototype, if justified, should be read-only and should not custody funds, sign transactions or execute payments.
-
-## What would justify a new Layer-1?
-
-Only evidence that:
-- Multiple independent parties need a shared state machine.
-- They cannot trust one operator to maintain it.
-- Existing public L1s, L2s, appchains, permissioned systems and protocols cannot meet the required trust, governance, privacy and verification properties.
-- A credible participant and validator group exists.
-- The benefits outweigh security bootstrapping, economic and adoption costs.
+A new L1 is justified only if:
+- Multiple independent parties need shared state.
+- They cannot accept one existing operator or platform as authoritative.
+- Existing public L1s, L2s, appchains, permissioned systems and middleware options do not satisfy the critical requirement.
+- A credible validator/governance participant group exists.
+- The benefits justify consensus security bootstrapping, economic design and network adoption.
 
 ## Current decision
 
-**Gate 0 remains open.** Do not commit to a new L1 or custom consensus. Run the customer discovery plan and be prepared to reject H1 if interviews show that existing platforms already solve the workflow.
+**No product or new L1 is approved.** Continue customer discovery only for the narrow H5 question; reject broad orchestration/reconciliation as a starting product.
