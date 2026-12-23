@@ -2,127 +2,132 @@
 
 **Stage:** Gate 0 problem validation  
 **Status:** Ready for interviews  
-**Version:** 0.1
+**Version:** 0.2
 
 ## Objective
 
-Test whether a specific multi-provider digital-asset payment or treasury workflow has enough operational pain to justify a product, and whether any part of that product genuinely requires new shared consensus.
+Test whether organisations using multiple independently selected payment, banking, custody or blockchain infrastructure providers have a specific evidence or reconciliation problem that their existing platforms do not solve.
 
-The interview is about the participant's actual workflow, not about persuading them to use blockchain.
+Do not pitch a generic blockchain, payment network or reconciliation product. Ask about the actual workflow and incumbent tools.
+
+## Current competitive warning
+
+Generic orchestration and reconciliation are already served by Fireblocks, Bridge, Merge, Cryptio, EY Blockchain Analyzer, TRES, Bitwave, Allium and other providers.
+
+A respondent saying "reconciliation is difficult" is not enough to establish an opportunity. We need to discover a specific failure that persists after they use the relevant current systems.
 
 ## First segment to investigate
 
-Start with:
-- Mid-sized cross-border payment service providers.
-- Fintechs integrating stablecoins or tokenised deposits into payment products.
-- Treasury/payment software providers connecting to multiple banks, custodians or blockchain networks.
-- Digital-asset operations and reconciliation teams.
+- PSPs or fintechs that use two or more independently selected payment/orchestration providers.
+- Treasury or payment operations teams coordinating several banks, custodians, payment partners and chains.
+- Digital-asset firms whose reconciliation stack combines multiple data sources and providers.
+- Integration firms that build and maintain custom multi-provider payment workflows.
 
-Do not begin with central banks or global banks as presumed customers. They may be useful expert interviewees, but procurement and governance requirements could overwhelm an early-stage product discovery effort.
+These are interview targets, not validated customer segments.
 
-## Interview target
+## Initial interview target
 
 An initial round of 12–15 interviews is a working discovery target, not a statistically representative sample:
 - 5–6 PSP / fintech operations or product leaders.
-- 3–4 treasury / finance operations leaders at corporates using or evaluating digital-asset payment rails.
-- 2–3 platform integration, custody or infrastructure engineers.
-- 2–3 independent domain experts (payments, reconciliation, risk or digital-asset architecture).
-
-Record roles and organisations only where participants consent. Do not store confidential transaction data, personal financial details or credentials.
+- 3–4 treasury / finance operations leaders.
+- 2–3 infrastructure or integration engineers.
+- 2–3 auditors, accountants or digital-asset controls specialists.
 
 ## Non-leading interview script
 
-### Workflow
-1. Walk me through the most recent cross-border or digital-asset payment you had to monitor from instruction to final settlement.
-2. Which providers, banks, wallets, ledgers, networks or internal systems were involved?
-3. Where did your team have to switch systems or manually copy information?
-4. How do you determine whether the payment is pending, final, failed, reversed or in exception?
-5. How do you reconcile the payment instruction with provider statements, on-chain events and the ERP/TMS record?
+### A. Map the actual workflow
+1. Walk me through the last payment or digital-asset settlement you had to trace from instruction to final outcome.
+2. Which banks, payment providers, orchestration platforms, custodians, chains, data APIs and finance systems participated?
+3. Which parts are operated by the same vendor, and which are independently selected?
+4. Which system is the source of truth for each step?
+5. What identifiers link the payment instruction, provider event, bank record and on-chain transaction?
 
-### Failure and cost
-6. Tell me about the most recent mismatch, delay, duplicate event or disputed payment.
-7. What caused it, how was it detected, and how long did resolution take?
-8. How frequently do these exceptions occur?
-9. Which roles spend time resolving them?
-10. What is the operational or financial impact?
+### B. Find a concrete failure
+6. Tell me about the most recent mismatch, duplicate, missing event, reversal, reorganisation or disputed settlement.
+7. How was it detected? What evidence did the team have?
+8. How long did investigation take, and which roles were involved?
+9. How frequently does this happen?
+10. What was the measurable business, operational, customer or audit impact?
 
-### Existing solutions
-11. Which provider APIs, dashboards, custody systems, bridges, reconciliation tools or internal scripts do you currently use?
-12. What works well?
-13. Where do those systems fail or leave manual work?
-14. Have you evaluated Ripple, Partior, Kinexys, CCIP, IBC-based systems or other provider-specific solutions? Which parts fit and which do not?
+### C. Test existing systems directly
+11. Which products do you use for orchestration, accounting, reconciliation, monitoring and audit?
+12. Have you evaluated Fireblocks, Bridge, Merge, Cryptio, TRES, Bitwave, Allium or EY Blockchain Analyzer?
+13. What functionality do those products already solve well?
+14. What remains unresolved after deployment and configuration?
+15. Is the remaining gap due to product limitation, provider lock-in, unsupported source, missing data, poor workflow design or internal ownership?
 
-### Verification and trust
-15. Which facts do you need to verify independently rather than accept from a provider API?
-16. What evidence is sufficient for your risk, finance, audit or compliance teams?
-17. Who do you trust to operate the system of record today, and why?
-18. Would a signed, independently verifiable receipt materially change the workflow, or would it be unnecessary overhead?
+### D. Test the need for independent evidence
+16. Which facts do you currently trust from vendor APIs, and which do you independently verify?
+17. Does your auditor or risk team require proof from a separately operated node or source?
+18. Would a cryptographic proof or independently sourced settlement receipt change an operational or audit decision?
+19. What should an evidence record contain to be useful?
+20. Would your team accept a read-only service that does not custody assets or execute transactions?
 
-### Buyer and adoption
-19. Who owns this problem and budget?
-20. What would have to be true to run a limited pilot?
-21. What would prevent adoption: security review, regulatory policy, procurement, integrations, data residency, cost or lack of counterparties?
-22. What have you already paid to solve this problem?
+### E. Buyer and adoption
+21. Who owns this problem and its budget?
+22. What product or service budget already pays to address it?
+23. What would a scoped pilot require?
+24. What security, vendor, legal, privacy or procurement controls block adoption?
+25. What would make you choose an incumbent's solution instead?
 
-## Evidence quality
+## Evidence record
 
 For each interview record:
-- Date and participant role.
-- Workflow diagram, if permission is granted.
-- Specific recent incident or repeated manual task.
-- Frequency and measurable impact.
-- Existing tools and provider coverage.
-- Missing capability.
+- Participant role and organisation segment, with consent.
+- Workflow map and providers used.
+- Specific recent failure or recurring manual task.
+- Frequency, resolution time and quantified impact.
+- Existing products and configurations.
+- Evidence that the existing products do or do not solve the problem.
+- Independent-verification requirement, if any.
 - Buyer and budget owner.
-- Required security, privacy and regulatory controls.
-- What would trigger a pilot.
-- Evidence against the product hypothesis.
+- Pilot conditions.
+- Disconfirming evidence.
 
-Separate direct observations from participant opinions and our own interpretation.
+Do not collect credentials, secrets, confidential payment instructions or unnecessary personal information.
 
-## Go / no-go criteria
+## Go / no-go for the narrow H5 hypothesis
 
-These thresholds are initial internal heuristics, not industry benchmarks.
+Initial internal research thresholds, not statistical proof:
 
-### Continue H1 toward a prototype if
-- At least 5 independent organisations describe substantially the same workflow failure or costly manual process.
-- At least 3 can provide a credible estimate of frequency, staff time, exception cost or settlement impact.
-- At least 2 agree to a scoped technical workshop or design-partner discussion.
-- Existing providers do not already solve the full workflow for the target segment.
-- We can demonstrate a useful read-only prototype without taking custody or executing payments.
+### Continue toward a read-only prototype only if
+- At least five independent organisations describe substantially the same multi-provider evidence gap.
+- At least three quantify repeated cost, time, risk or audit friction.
+- At least two agree to a technical workshop using synthetic or appropriately redacted data.
+- Existing products (including Cryptio, TRES, EY, Fireblocks and provider-native tools) do not already solve the gap.
+- A budget owner can be identified.
+- The first prototype can operate read-only and avoid custody or payment execution.
 
-### Reconsider H1 if
-- Pain is isolated to one organisation.
-- Existing providers offer suitable APIs and reports at acceptable cost.
-- The real blocker is regulation, liquidity or banking access rather than software integration.
-- Participants do not have budget or willingness to change systems.
-- Customers need a licensed payment/custody entity rather than developer tooling.
+### Reject H5 if
+- A single orchestration provider is adequate for the workflow.
+- An existing reconciliation product already closes the gap.
+- The remaining problem is ordinary custom integration or internal process ownership.
+- No buyer, budget or pilot partner exists.
+- Independent verification has no material operational or audit effect.
 
-### Consider a new Layer-1 only if
-- Multiple participants need a shared, neutral state machine across organisations that do not trust one operator.
-- Existing public L1s, L2s, permissioned networks and interoperability protocols cannot satisfy a specific requirement.
-- There is a credible validator and governance participant group.
-- The security and economic cost of a new consensus network is justified by the value of that requirement.
+## When could a new Layer-1 be considered?
 
-## Prototype boundary if H1 is validated
+Only if multiple independent participants need a neutral shared state machine, do not accept any existing operator as authoritative, and cannot meet the requirement with existing chains, L2s, permissioned systems or middleware.
 
-First prototype:
-- Read-only connectors for two selected test networks/providers.
-- Canonical internal transaction-event model preserving source-specific facts.
-- Lifecycle state machine with explicit finality distinctions.
-- Reconciliation rules and exception reports.
-- Transaction-proof verification where available.
-- Evidence export.
+Do not use customer discovery to ask whether they like a new blockchain. Prove the need for independent consensus from the workflow.
 
-Do not:
-- Hold funds or secrets.
-- Submit transactions or sign for users.
-- Bridge assets.
-- Issue tokens.
-- claim compliance, legal finality or production-grade security.
+## Interview discipline
 
-## Research source caveat
+- Ask about the last real event, not hypothetical preference.
+- Ask what the organisation paid for and actually deployed.
+- Separate an opinion from observed evidence.
+- Look for disconfirming examples.
+- Do not count multiple respondents from one organisation as independent organisations.
+- Do not treat survey statistics as substitute for interviews.
 
-Industry surveys establish useful hypotheses but are not substitutes for direct interviews. EY-Parthenon's October 2026 study surveyed 521 senior corporate and FI professionals, with 53% of respondents primarily in the US and 27% in EMEA. Findings should not be treated as representative of every geography or segment.
+## Research sources
 
-Source: https://www.ey.com/en_uk/insights/financial-services/seven-signals-shaping-the-next-phase-of-blockchain-payments
+- EY-Parthenon, 20 October 2026: https://www.ey.com/en_us/insights/financial-services/seven-signals-shaping-the-next-phase-of-blockchain-payments
+- Fireblocks payments: https://www.fireblocks.com/products/payments
+- Bridge orchestration: https://bridge.xyz/product/orchestration
+- Merge: https://www.merge.money/
+- Cryptio reconciliation: https://www.cryptio.co/solutions/reconciliation/
+- EY Reconciler: https://www.ey.com/en_it/services/blockchain/platforms/reconciler
+- TRES / Fireblocks Financial Data: https://www.fireblocks.com/products/financial-data
+- Bitwave: https://www.bitwave.io/solutions/digital-asset-accounting-software
+- Allium: https://docs.allium.so/api/developer/overview
