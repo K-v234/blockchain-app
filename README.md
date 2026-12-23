@@ -16,9 +16,11 @@ These are research goals, not claims about implemented capabilities.
 
 **Stage:** Gate 0 — opportunity research and problem validation.
 
-**Decision:** HOLD / VALIDATE. Public evidence identifies real operational challenges in digital-asset payments and tokenisation, especially integration, regulatory uncertainty, ecosystem reach and reconciliation. However, the market already has substantial interoperability and institutional settlement solutions. A new independent Layer-1 is not justified yet.
+**Decision:** HOLD / VALIDATE. Public research shows strong existing competition in multi-rail payments, orchestration, blockchain data and independent on-chain/off-chain reconciliation. The previous generic rail-neutral operations and assurance product hypothesis is not sufficiently differentiated.
 
-The current leading product hypothesis to test is a **rail-neutral transaction operations and assurance layer** for a defined multi-provider workflow. This is not a validated product or a commitment to abandon the Layer-1 research thesis.
+A narrower question remains open: whether organisations using multiple independently selected payment-orchestration stacks need a neutral settlement-evidence layer across those platforms. This is not a validated gap.
+
+**No product, new consensus protocol or independent Layer-1 is approved for implementation.**
 
 The existing Flask application is an experimental prototype. It is not a production blockchain, and the current repository does not yet implement a secure decentralised consensus network.
 
@@ -34,6 +36,7 @@ The existing Flask application is an experimental prototype. It is not a product
 - [Problem validation plan](docs/research/PROBLEM_VALIDATION.md)
 - [Competitive landscape](docs/research/COMPETITIVE_LANDSCAPE.md)
 - [Product hypotheses](docs/research/PRODUCT_HYPOTHESES.md)
+- [Hypothesis reassessment](docs/research/HYPOTHESIS_REASSESSMENT.md)
 - [Customer discovery plan](docs/research/DISCOVERY_PLAN.md)
 
 ## Engineering principles
@@ -52,6 +55,6 @@ The existing Flask application is an experimental prototype. It is not a product
 - Claiming quantum-proof security.
 - Claiming production readiness or decentralisation.
 - Inventing a consensus algorithm before requirements and baselines are established.
-- Adding smart contracts before the base protocol is justified and stable.
+- Building generic payment orchestration, blockchain analytics or digital-asset reconciliation.
 - Treating a new Layer-1 as inevitable before problem validation.
-- Building custody, payment execution or financial services before the required legal, security and operational model is understood.
+- Building custody or payment execution services before the required legal, security and operational model is understood.
