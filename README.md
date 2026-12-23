@@ -14,13 +14,15 @@ These are research goals, not claims about implemented capabilities.
 
 ## Current status
 
-**Stage:** Gate 0 — opportunity research and problem validation.
+**Stage:** Gate 0 — opportunity research, problem validation and isolated technical experiments.
 
 **Decision:** HOLD / VALIDATE. Public research shows strong existing competition in multi-rail payments, orchestration, blockchain data and independent on-chain/off-chain reconciliation. The previous generic rail-neutral operations and assurance product hypothesis is not sufficiently differentiated.
 
 A narrower question remains open: whether organisations using multiple independently selected payment-orchestration stacks need a neutral settlement-evidence layer across those platforms. This is not a validated gap.
 
 **No product, new consensus protocol or independent Layer-1 is approved for implementation.**
+
+A bounded, synthetic [settlement evidence proof-of-concept](experiments/settlement_evidence/README.md) now tests signed provider receipts, tamper-evident records and cross-provider discrepancies. This is a research instrument only; it does not implement H5 with real providers or approve a product or new chain.
 
 The existing Flask application is an experimental prototype. It is not a production blockchain, and the current repository does not yet implement a secure decentralised consensus network.
 
@@ -38,6 +40,7 @@ The existing Flask application is an experimental prototype. It is not a product
 - [Product hypotheses](docs/research/PRODUCT_HYPOTHESES.md)
 - [Hypothesis reassessment](docs/research/HYPOTHESIS_REASSESSMENT.md)
 - [Customer discovery plan](docs/research/DISCOVERY_PLAN.md)
+- [Settlement evidence PoC](experiments/settlement_evidence/README.md)
 
 ## Engineering principles
 

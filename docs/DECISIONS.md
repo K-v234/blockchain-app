@@ -131,3 +131,28 @@ Investigate whether organisations using multiple independently selected payment-
 - If existing providers or custom data integrations solve the need, reject H5.
 - The possible product would initially be read-only and would not custody funds or execute payments.
 - A new Layer-1 is not assumed or implied by this hypothesis.
+
+
+## D-0009 — Permit a bounded synthetic evidence-engineering experiment
+
+**Status:** Accepted as a research-only technical experiment  
+**Date:** 2026-12-23
+
+### Decision
+Build an isolated, synthetic proof-of-concept for provider-signed settlement assertions and a tamper-evident evidence history.
+
+### Context
+The H5 provider-neutral settlement-evidence hypothesis remains unvalidated and interview-first. The experiment tests only whether signatures, explicit trust anchors, replay checks, hash-linked records and discrepancy classification can be implemented and tested with ordinary software.
+
+### Boundaries
+- Use synthetic providers, ephemeral keys and synthetic data only.
+- Keep the code isolated from the legacy Flask prototype.
+- Do not connect to real payment providers or public blockchains.
+- Do not execute payments, custody assets or keys, or make settlement-finality claims.
+- Do not add a token, consensus protocol, validator network or Layer-1.
+- Do not treat working code or passing tests as customer demand or evidence that a blockchain is necessary.
+
+### Consequences
+- Compare this conventional-software design against a plain database and external witnessing before proposing any blockchain component.
+- Any real-provider adapter or customer-data pilot requires a separate decision after discovery evidence and appropriate security review.
+- The prototype may be discarded if simpler systems meet the need.
