@@ -70,16 +70,12 @@ Do not commit to a 21-million maximum supply, reward schedule or validator econo
 Do not approve implementation of a new independent Layer-1 until customer and technical discovery demonstrates that a new consensus domain is essential.
 
 ### Context
-Current research identifies real pain in digital-asset payment and tokenisation workflows, but the most prominent barriers include regulation, ecosystem participation, integration and liquidity. Existing platforms already provide cross-chain messaging, proof verification, institutional settlement and multi-rail payment services.
+Verification, interoperability and operational resilience are real concerns, but existing L1/L2s, middleware and institutional platforms are substantial alternatives.
 
 ### Consequences
 - Compare existing L1, L2, appchain, permissioned, middleware and conventional integration solutions for every validated workflow.
 - No custom consensus, validator economics, token supply or mainnet implementation is approved.
 - A new L1 remains a possible outcome, not the predetermined product.
-- The next leading hypothesis for interviews is a rail-neutral transaction operations and assurance layer for a clearly defined multi-provider workflow.
-
-### Revisit when
-Discovery shows that independent shared consensus is a hard requirement that cannot be met by the best available existing infrastructure.
 
 ## D-0006 — Prioritise workflow discovery over protocol coding
 
@@ -92,5 +88,46 @@ Prioritise interviews with PSPs, fintech operations teams, treasury/payment oper
 ### Consequences
 - Ask about recent real workflow failures, manual reconciliation, integration cost and buyer ownership.
 - Do not pitch a new blockchain during discovery.
-- If a read-only operations and assurance prototype is justified, build it against existing test networks and providers first.
+- If a read-only prototype is justified, build it against existing networks and test data first.
 - Do not hold funds, custody keys or execute payments in the first proof of concept.
+
+## D-0007 — Generic payment orchestration and reconciliation is not a differentiated thesis
+
+**Status:** Accepted  
+**Date:** 2026-12-23
+
+### Decision
+Do not build a generic rail-neutral payment operations, blockchain data or digital-asset reconciliation product.
+
+### Context
+Direct competitor research found substantial product overlap:
+- Fireblocks, Bridge and Merge offer broad payment / stablecoin orchestration and related operational services.
+- Cryptio, TRES and EY Blockchain Analyzer offer independent or multi-source reconciliation across on-chain and off-chain records.
+- Bitwave offers digital-asset accounting, invoice matching and ERP-oriented workflows.
+- Allium offers multi-chain data infrastructure and reorganisation handling.
+
+### Consequences
+- Public evidence of integration pain is not enough to prove an open market.
+- The existing H1 generic operations/assurance hypothesis is no-go as currently framed.
+- Do not build a similar dashboard or API without evidence of a specific unserved workflow.
+
+## D-0008 — Keep only a narrow provider-neutral evidence question open
+
+**Status:** Open hypothesis, not product approval  
+**Date:** 2026-12-23
+
+### Decision
+Investigate whether organisations using multiple independently selected payment-orchestration providers need a neutral evidence layer across their systems.
+
+### Required evidence
+- Multiple independent organisations use several stacks in one workflow.
+- Existing orchestration and reconciliation products do not close the gap.
+- The gap creates measurable operational, risk or audit cost.
+- Independent proof or source provenance changes a real decision.
+- A budget owner and pilot path exist.
+
+### Consequences
+- H5 is interview-only; no implementation is approved.
+- If existing providers or custom data integrations solve the need, reject H5.
+- The possible product would initially be read-only and would not custody funds or execute payments.
+- A new Layer-1 is not assumed or implied by this hypothesis.
