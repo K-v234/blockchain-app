@@ -16,7 +16,9 @@ These are research goals, not claims about implemented capabilities.
 
 **Stage:** Gate 0 — opportunity research and problem validation.
 
-The current research conclusion is **HOLD / VALIDATE**: important problems exist around verification, interoperability and operational resilience, but we have not yet established that a new independent Layer-1 is necessary. See the [Gate 0 research report](docs/research/GATE_0_RESEARCH.md).
+**Decision:** HOLD / VALIDATE. Public evidence identifies real operational challenges in digital-asset payments and tokenisation, especially integration, regulatory uncertainty, ecosystem reach and reconciliation. However, the market already has substantial interoperability and institutional settlement solutions. A new independent Layer-1 is not justified yet.
+
+The current leading product hypothesis to test is a **rail-neutral transaction operations and assurance layer** for a defined multi-provider workflow. This is not a validated product or a commitment to abandon the Layer-1 research thesis.
 
 The existing Flask application is an experimental prototype. It is not a production blockchain, and the current repository does not yet implement a secure decentralised consensus network.
 
@@ -30,6 +32,9 @@ The existing Flask application is an experimental prototype. It is not a product
 - [Gate 0 research findings](docs/research/GATE_0_RESEARCH.md)
 - [Opportunity scorecard](docs/research/OPPORTUNITY_SCORECARD.md)
 - [Problem validation plan](docs/research/PROBLEM_VALIDATION.md)
+- [Competitive landscape](docs/research/COMPETITIVE_LANDSCAPE.md)
+- [Product hypotheses](docs/research/PRODUCT_HYPOTHESES.md)
+- [Customer discovery plan](docs/research/DISCOVERY_PLAN.md)
 
 ## Engineering principles
 
@@ -49,3 +54,4 @@ The existing Flask application is an experimental prototype. It is not a product
 - Inventing a consensus algorithm before requirements and baselines are established.
 - Adding smart contracts before the base protocol is justified and stable.
 - Treating a new Layer-1 as inevitable before problem validation.
+- Building custody, payment execution or financial services before the required legal, security and operational model is understood.

@@ -13,10 +13,12 @@ Many capabilities that initially look like open opportunities already exist in m
 - Ethereum has light-client verification and is actively working on rollup decentralisation and validity proofs.
 - Cosmos IBC uses light clients to verify remote-chain state updates.
 - Polkadot XCM provides a cross-consensus messaging architecture.
+- Chainlink CCIP 2.0 includes configurable cross-chain verification and policy features.
+- Ripple Payments, Partior and J.P. Morgan Kinexys provide substantial institutional payment, settlement or integration capabilities.
 - Post-quantum signature standards are published, and existing networks can add algorithm support through upgrades.
 - Institutional tokenisation experiments are exploring shared platforms and coordinated settlement, including permissioned or hybrid designs.
 
-The unresolved problems are often at the boundaries between systems: trust assumptions, operating controls, identity, compliance, governance, availability, data access, proof verification and recovery.
+The unresolved problems are often at the boundaries between systems: trust assumptions, operating controls, identity, compliance, governance, availability, data access, proof verification, integration and recovery.
 
 **Current Gate 0 result: HOLD / VALIDATE.** We have not established a use case for which a new Layer-1 is demonstrably necessary. We should not start a custom consensus or monetary system until this question is answered.
 
@@ -161,3 +163,56 @@ Record evidence, disconfirming evidence and unknowns separately. Do not turn a p
 The research confirms that verification, interoperability and operational resilience are important. It does not establish that another Layer-1 is necessary.
 
 **ShadowChain's next achievement should be a validated reason to exist.** If the evidence supports a new Layer-1, we will design one. If it supports a protocol or infrastructure product on an existing chain, we should have the discipline to build that instead.
+
+## 9. Updated evidence: integration and provider competition
+
+A second research pass using 2026 market and provider sources sharpens the next hypothesis.
+
+### 9.1 Payment adoption is moving above the underlying rail
+
+EY-Parthenon's October 20, 2026 research surveyed 521 senior corporate and financial-institution professionals: 383 corporate respondents and 138 financial-institution respondents. The sample was geographically weighted toward the US (53%), with 27% in EMEA and 20% across other markets.
+
+The study reports:
+- 74% of corporates prefer blockchain payment capabilities embedded in existing interfaces.
+- Only 9% of financial institutions offering or planning stablecoin services expect to build the capabilities entirely in-house.
+- Regulatory uncertainty was cited by 76% of respondents.
+- Limited ecosystem adoption was cited by 65%.
+- Lack of ERP / treasury-management-system integration was cited by 54%.
+- 53% were using or exploring blockchain payments for cross-border supplier payments; among corporates, settlement delays (56%) and FX transaction costs (52%) were leading pain points.
+
+This suggests an opportunity around integration and workflow delivery, but the survey is not proof that any one product is missing or that the findings apply equally to every geography.
+
+Source: [EY-Parthenon — Seven signals shaping the next phase of blockchain payments, 20 October 2026](https://www.ey.com/en_uk/insights/financial-services/seven-signals-shaping-the-next-phase-of-blockchain-payments).
+
+### 9.2 Institutional tokenisation barriers are broader than chain interoperability
+
+The January 2026 Coinbase / EY-Parthenon institutional investor survey reports regulatory uncertainty (67%), integration challenges (59%) and insufficient secondary liquidity (38%) as leading expected hurdles. In that survey, interoperability of blockchains was cited by 14%, while interoperability with custodians and transfer-agent systems was cited by 18%.
+
+Source: [EY — 2026 Institutional Investor Digital Assets Survey](https://www.ey.com/en_us/financial-services/institutional-digital-assets-survey).
+
+### 9.3 Existing providers already cover significant parts of the stack
+
+- Chainlink CCIP 2.0 added optional institution-operated or third-party Cross-Chain Verifiers, compliance integration, configurable execution and other controls on 28 September 2026.
+- IBC documents light-client-based verification and multiple trust models for inter-ledger messaging.
+- Ripple Payments markets managed fiat/stablecoin cross-border payment infrastructure through a single integration.
+- Partior operates a private permissioned ledger for multi-currency institutional settlement.
+- J.P. Morgan Kinexys provides deposit accounts, programmable payments and on-chain FX integrated into institutional treasury operations.
+
+Primary provider references and scope notes are in [Competitive Landscape](COMPETITIVE_LANDSCAPE.md).
+
+### 9.4 Updated product hypothesis to test
+
+The leading hypothesis is now a **rail-neutral transaction operations and assurance layer** for a narrow group of PSPs, fintechs or treasury technology providers operating multiple digital-asset payment rails.
+
+Potential workflow capabilities include normalising lifecycle events, reconciling payment instructions with provider and ledger events, independently checking selected settlement claims, managing exceptions, and exporting auditable evidence.
+
+This is not a product selection. Existing provider bundles may already solve the problem. Customer discovery must establish whether a specific segment remains underserved and who would pay.
+
+See:
+- [Product hypotheses](PRODUCT_HYPOTHESES.md)
+- [Competitive landscape](COMPETITIVE_LANDSCAPE.md)
+- [Customer discovery plan](DISCOVERY_PLAN.md)
+
+### 9.5 Updated decision
+
+**Do not build a generic bridge, payment network or new Layer-1 yet.** First test the operational workflow hypothesis with real users. Only build a read-only proof of concept if interviews demonstrate repeated pain, measurable impact, insufficient current solutions and a credible pilot path.
