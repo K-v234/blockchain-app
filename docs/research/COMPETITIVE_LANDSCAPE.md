@@ -46,7 +46,7 @@ Sources:
 **Implication:** Configurable verification is already an explored design space. A ShadowChain proposal needs to explain what current configurable security models cannot do for a defined user.
 
 Source:
-- https://docs.hyperlane.xyz/docs/protocol/ISM/overview
+- https://github.com/hyperlane-xyz/hyperlane-monorepo
 
 ## 2. Institutional payment and settlement infrastructure
 
