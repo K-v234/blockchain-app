@@ -29,7 +29,7 @@ def main(argv: list[str]) -> int:
     i = outcome["integrity"]
     print(f"{outcome['status'].upper()} ({outcome['evidence_level']}); {i['checkpointed_records']}/"
           f"{i['total_records']} records checkpointed; witness log compared: "
-          f"{'yes' if i['compared_with_witness_log'] else 'no'}", file=sys.stderr)
+          f"{'yes, ' + str(i['witnessed_events']) + ' witnessed events present' if i['compared_with_witness_log'] else 'no'}", file=sys.stderr)
     return 0
 
 

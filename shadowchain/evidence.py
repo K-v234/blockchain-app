@@ -128,7 +128,7 @@ def verify_bundle(bundle: Any, trust: dict[str, Any], witness_state: dict | None
                     raise EvidenceError("witness attested a different checkpoint")
                 integrity["witnessed"] = True
         if witness_state is not None:
-            integrity.update(_compare(witness_state, trust, reference, records, witnesses))
+            integrity.update(_compare(witness_state, trust, bundle, witnesses))
     except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
         if isinstance(exc, EvidenceError):
             raise
@@ -136,8 +136,8 @@ def verify_bundle(bundle: Any, trust: dict[str, Any], witness_state: dict | None
     return {**outcome, "integrity": integrity}
 
 
-def _compare(state, trust, reference, records, witnesses) -> dict:
-    """The witness log must be authentic, and every event it saw for this operation must be present."""
+def _compare(state, trust, bundle, witnesses) -> dict:
+    """The witness log must be authentic, and everything it saw for this operation must be present."""
     leaves, attestations = state["leaves"], state["attestations"]
     if not attestations:
         raise EvidenceError("witness log has no attestation")
@@ -145,8 +145,14 @@ def _compare(state, trust, reference, records, witnesses) -> dict:
     cp.check_signature(latest, cp.WITNESS_DOMAIN, witnesses, "witness_key")
     if latest["size"] != len(leaves) or cp.root([cp.leaf(x) for x in leaves]).hex() != latest["root"]:
         raise EvidenceError("witness log does not match its attestation")
-    wanted = cp.tag(latest["org_id"], reference)
-    present = {r["hash"] for r in records}
-    if any(x["tag"] == wanted and x["record_hash"] not in present for x in leaves):
+    org_id, reference = latest["org_id"], bundle["operation"]["reference"]
+    if bundle["anchor"] and bundle["anchor"]["checkpoint"]["org_id"] != org_id:
+        raise EvidenceError("witness log belongs to a different organisation")
+    wanted, conflicts = cp.tag(org_id, reference), cp.conflict_tag(org_id, reference)
+    present = {r["hash"] for r in bundle["records"]}
+    seen = [x for x in leaves if x["tag"] == wanted]
+    if any(x["record_hash"] not in present for x in seen):
         raise EvidenceError("history was truncated or rewritten: a witnessed event is missing")
-    return {"compared_with_witness_log": True}
+    if any(x["tag"] == conflicts for x in leaves) and not bundle["rejected"]:
+        raise EvidenceError("a witnessed conflicting event was hidden")
+    return {"compared_with_witness_log": True, "witnessed_events": len(seen)}

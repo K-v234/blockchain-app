@@ -354,6 +354,32 @@ class ShadowChainTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/login", json={
             "email": "u@example.test", "password": "another-password-2"}).status_code, 401)
 
+    def test_unstorable_characters_are_refused_not_a_server_error(self):
+        for value in ("\ud800", "a\u0000b"):
+            body = json.dumps({"reference": value, "amount_minor": 1, "currency": "INR"})
+            response = self.client.post("/v1/operations", content=body, headers={
+                **self.auth, "Content-Type": "application/json", "Idempotency-Key": "k-" + str(len(value))})
+            self.assertLess(response.status_code, 500)
+
+    def test_account_changes_end_old_access(self):
+        user = self.call("post", "/v1/users", self.auth, json={
+            "email": "adm@example.test", "password": PASSWORD, "role": "admin"}).json()
+        admin, stale = self.login("adm@example.test"), self.login("adm@example.test")
+        key = self.call("post", "/v1/api-keys", admin, json={"role": "operator"}).json()
+        keyed = {"Authorization": "Bearer " + key["api_key"]}
+        secret = self.call("post", "/v1/mfa/start", admin).json()["secret"]
+        self.call("post", "/v1/mfa/confirm", admin, json={"code": pyotp.TOTP(secret).now()})
+        self.assertEqual(self.client.get("/v1/operations", headers=stale).status_code, 401)
+        self.assertEqual(self.client.get("/v1/operations", headers=admin).status_code, 200)
+        self.assertEqual(self.client.get("/v1/operations", headers=keyed).status_code, 200)
+        self.call("post", f"/v1/users/{user['id']}/disable", self.auth)
+        self.assertEqual(self.client.get("/v1/operations", headers=keyed).status_code, 401)
+
+    def test_api_keys_cannot_be_administrative(self):
+        for role in ("owner", "admin"):
+            response = self.client.post("/v1/api-keys", headers=self.auth, json={"role": role})
+            self.assertEqual(response.status_code, 422)
+
     def test_registration_closed_by_default(self):
         closed = TestClient(create_app(self.service))
         self.assertEqual(closed.post("/v1/organisations", json={}).status_code, 403)

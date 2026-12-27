@@ -45,6 +45,10 @@ def tag(org_id: str, reference: str) -> str:
     return hashlib.sha256(canonical_json([org_id, reference])).hexdigest()
 
 
+def conflict_tag(org_id: str, reference: str) -> str:
+    return hashlib.sha256(canonical_json(["conflict", org_id, reference])).hexdigest()
+
+
 def leaf(entry: dict[str, str]) -> bytes:
     return hashlib.sha256(b"\x00" + canonical_json([entry["tag"], entry["record_hash"]])).digest()
 

@@ -21,6 +21,11 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["when"] = lambda t: time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime(t)) if t else "-"
 
 
+def error_page(request: Request, exc: Problem):
+    return templates.TemplateResponse(request, "error.html", {"error": exc.message, "can": set()},
+                                      status_code=exc.status)
+
+
 def attach(app: FastAPI, service: Service, secure_cookies: bool, allow_signup: bool) -> None:
     def page(request, name, status=200, **context):
         who = context.get("who")
@@ -104,6 +109,16 @@ def attach(app: FastAPI, service: Service, secure_cookies: bool, allow_signup: b
                            if x["state"] in ("open", "investigating"))
         return page(request, "operations.html", who=who, items=shown, counts=counts, q=q,
                     total=len(every), severity=severity)
+
+    @app.post("/ui/operations", include_in_schema=False)
+    async def create_operation(request: Request):
+        who, data = await form(request)
+        amount = str(data.get("amount_minor", ""))
+        reference = data.get("reference", "")
+        made = service.create_operation(who, f"ui:{reference}"[:128], reference,
+                                        int(amount) if amount.isascii() and amount.isdigit() and len(amount) < 19 else 0,
+                                        str(data.get("currency", "")).upper())
+        return RedirectResponse(f"/ui/operations/{made['id']}", 303)
 
     def detail_screen(request, who, operation_id):
         return page(request, "operation.html", who=who, op=service.get_operation(who, operation_id))
@@ -191,7 +206,8 @@ def attach(app: FastAPI, service: Service, secure_cookies: bool, allow_signup: b
             upload = data.get("file")
             bundle = json.loads(await upload.read())
             result = verify_bundle(bundle, service.trust(who))
-            return verify_screen(request, who, result=json.dumps(result, indent=2))
+            return verify_screen(request, who, result=json.dumps(result, indent=2),
+                                 result_title="Verification result")
         except (AttributeError, ValueError, EvidenceError, RecursionError) as exc:
             return verify_screen(request, who, error=f"Not valid: {exc}")
 

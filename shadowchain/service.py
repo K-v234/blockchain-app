@@ -165,7 +165,10 @@ class Service:
                 if step is None:
                     user = None
                 else:
-                    conn.execute(update(t).where(t.c.user_id == user.id).values(totp_last_step=step))
+                    fresh = (t.c.totp_last_step.is_(None)) | (t.c.totp_last_step < step)
+                    if not conn.execute(update(t).where(t.c.user_id == user.id, fresh)
+                                        .values(totp_last_step=step)).rowcount:
+                        user = None
             if not user:
                 raise Problem(401, "wrong email, password or code")
             token, _ = self._issue(conn, user.org_id, user.role, "session", user.id)
@@ -198,6 +201,9 @@ class Service:
             if step is None:
                 raise Problem(422, "wrong code")
             conn.execute(update(t).where(t.c.user_id == user_id).values(totp_enabled=1, totp_last_step=step))
+            t2 = db.tokens  # sessions opened with a password alone must not outlive enrolment
+            conn.execute(update(t2).where(t2.c.user_id == user_id, t2.c.id != actor.token_id,
+                                          t2.c.revoked_at.is_(None)).values(revoked_at=int(time.time())))
             _log(conn, actor.org_id, actor.name, "mfa.enable", user_id)
 
     def _managed_user(self, conn, actor, user_id):
@@ -215,6 +221,12 @@ class Service:
         conn.execute(update(t).where(t.c.user_id == user_id, t.c.revoked_at.is_(None))
                      .values(revoked_at=int(time.time())))
 
+    def _revoke_keys_made_by(self, conn, org_id, email):
+        a, t = db.audit, db.tokens
+        made = select(a.c.target).where(a.c.org_id == org_id, a.c.actor == email, a.c.action == "apikey.create")
+        conn.execute(update(t).where(t.c.org_id == org_id, t.c.id.in_(made), t.c.revoked_at.is_(None))
+                     .values(revoked_at=int(time.time())))
+
     def disable_user(self, actor, user_id):
         with self.engine.begin() as conn:
             user = self._managed_user(conn, actor, user_id)
@@ -224,6 +236,7 @@ class Service:
             conn.execute(update(db.user_security).where(db.user_security.c.user_id == user_id)
                          .values(disabled_at=int(time.time())))
             self._end_sessions(conn, user_id)
+            self._revoke_keys_made_by(conn, actor.org_id, user.email)
             _log(conn, actor.org_id, actor.name, "user.disable", user_id)
 
     def issue_reset(self, actor, user_id):
@@ -284,7 +297,7 @@ class Service:
 
     def _check_grant(self, actor, role):
         actor.need("manage")
-        if role not in PERMISSIONS:
+        if not isinstance(role, str) or role not in PERMISSIONS:
             raise Problem(422, "unknown role")
         if role in ("owner", "admin"):
             actor.need("grant_admin")
@@ -301,6 +314,8 @@ class Service:
 
     def create_api_key(self, actor, role):
         self._check_grant(actor, role)
+        if role in ("owner", "admin"):  # a key has no MFA and no expiry
+            raise Problem(422, "API keys cannot have administrative roles")
         with self.engine.begin() as conn:
             token, token_id = self._issue(conn, actor.org_id, role, "apikey")
             _log(conn, actor.org_id, actor.name, "apikey.create", token_id)
@@ -590,7 +605,7 @@ class Service:
         return result
 
     def _store(self, source, receipt):
-        o, e, lg = db.operations, db.events, db.log_entries
+        o, e = db.operations, db.events
         conflict = False
         with self.engine.begin() as conn:
             entries = [x for x in self._entries(conn, source.org_id) if x["provider_id"] == source.name]
@@ -622,6 +637,10 @@ class Service:
                         id=new_id(), org_id=source.org_id, operation_id=op_id, connector_id=source.id,
                         reason="a source changed an event it had already sent", receipt=text,
                         received_at=int(time.time())))
+                    # logged as well, so a witness can show that a conflict was later hidden
+                    self._append_log(conn, source.org_id,
+                                     cp.conflict_tag(source.org_id, self._reference(conn, op_id)),
+                                     hashlib.sha256(text.encode()).hexdigest())
                 conflict = True
             elif receipt["key_id"] != current:
                 raise Problem(400, "signed with a retired key")
@@ -635,14 +654,20 @@ class Service:
                     id=new_id(), org_id=source.org_id, operation_id=operation.id, seq=record["seq"],
                     connector_id=source.id, source_event_id=payload["provider_event_id"], receipt=text,
                     received_at=record["received_at"], prev_hash=record["prev_hash"], hash=digest))
-                size = conn.execute(select(func.count()).select_from(lg)
-                                    .where(lg.c.org_id == source.org_id)).scalar_one()
-                conn.execute(insert(lg).values(id=new_id(), org_id=source.org_id, position=size,
-                                               tag=cp.tag(source.org_id, operation.reference),
-                                               record_hash=digest))
+                self._append_log(conn, source.org_id, cp.tag(source.org_id, operation.reference), digest)
         if conflict:  # raised after commit so the quarantine row is kept
             raise Problem(409, "event id reused with different contents")
         return {"accepted": True, "duplicate": False, "operation_id": operation.id}
+
+    def _append_log(self, conn, org_id, entry_tag, digest):
+        lg = db.log_entries
+        size = conn.execute(select(func.count()).select_from(lg).where(lg.c.org_id == org_id)).scalar_one()
+        conn.execute(insert(lg).values(id=new_id(), org_id=org_id, position=size, tag=entry_tag,
+                                       record_hash=digest))
+
+    def _reference(self, conn, operation_id):
+        o = db.operations
+        return conn.execute(select(o.c.reference).where(o.c.id == operation_id)).scalar_one()
 
     def _load(self, conn, org_id, row):
         e, q = db.events, db.quarantine
@@ -660,7 +685,14 @@ class Service:
         lg = db.log_entries
         logged = set(conn.execute(select(lg.c.record_hash).where(
             lg.c.org_id == org_id, lg.c.tag == cp.tag(org_id, operation["reference"]))).scalars())
-        return bool(logged - {r["hash"] for r in records})
+        if logged - {r["hash"] for r in records}:
+            return True
+        q = db.quarantine
+        conflicts = conn.execute(select(func.count()).select_from(lg).where(
+            lg.c.org_id == org_id, lg.c.tag == cp.conflict_tag(org_id, operation["reference"]))).scalar_one()
+        kept = conn.execute(select(func.count()).select_from(q).where(
+            q.c.org_id == org_id, q.c.operation_id == operation["id"])).scalar_one()
+        return kept < conflicts
 
     def _view(self, conn, org_id, row):
         operation, records, trust, rejected, policy = self._load(conn, org_id, row)

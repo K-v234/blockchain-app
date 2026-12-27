@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Body, Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
+from sqlalchemy.exc import DataError
 
 from experiments.settlement_evidence.core import EvidenceError
 
@@ -49,7 +50,7 @@ def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 
         request_id = uuid.uuid4().hex
         path = request.url.path
         if request.method == "POST":
-            big = path == "/v1/proofs/verify" or path.endswith(("/import", "/verify"))
+            big = path in ("/v1/proofs/verify", "/ui/connectors") or path.endswith(("/import", "/verify"))
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
@@ -79,7 +80,15 @@ def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 
     async def problem(request: Request, exc: Problem):
         if exc.status == 401 and request.url.path.startswith("/ui"):
             return RedirectResponse("/login", 303)
+        if request.url.path.startswith("/ui"):
+            return web.error_page(request, exc)
         return JSONResponse({"error": exc.message}, exc.status)
+
+    @app.exception_handler(UnicodeError)
+    @app.exception_handler(DataError)
+    async def unstorable(request: Request, exc: Exception):
+        """Lone surrogates, or NUL bytes on PostgreSQL: bad input, not a server fault."""
+        return await problem(request, Problem(422, "the request contains characters that cannot be stored"))
 
     def actor(authorization: str = Header(default="")) -> Actor:
         scheme, _, token = authorization.partition(" ")

@@ -11,4 +11,4 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;
 {% if who %}<form method="post" action="/logout">{{ who.name }} ({{ who.role }})
 <input type="hidden" name="csrf" value="{{ who.csrf }}"><button>Sign out</button></form>{% endif %}</header>
 {% if who %}<nav><a href="/ui">Operations</a><a href="/ui/exceptions">Exceptions</a><a href="/ui/connectors">Connectors</a><a href="/ui/verify">Verify proof</a>{% if "manage" in can %}<a href="/ui/admin">Administration</a>{% endif %}<a href="/ui/account">Account</a></nav>{% endif %}
-<main>{% if error %}<p class="error">{{ error }}</p>{% endif %}{% if message %}<p>{{ message }}</p>{% endif %}{% if result %}<p>Shown once. Copy anything secret now.</p><pre>{{ result }}</pre>{% endif %}{% block body %}{% endblock %}</main></body></html>
+<main>{% if error %}<p class="error">{{ error }}</p>{% endif %}{% if message %}<p>{{ message }}</p>{% endif %}{% if result == "Done" %}<p>Done.</p>{% elif result %}<p>{{ result_title or "Shown once. Copy anything secret now." }}</p><pre>{{ result }}</pre>{% endif %}{% block body %}{% endblock %}</main></body></html>
