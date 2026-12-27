@@ -71,3 +71,65 @@ def make_engine(url: str):
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     return engine
+
+
+exceptions = Table("exceptions", metadata, _id(), _org(),
+                   Column("operation_id", String(32), ForeignKey("operations.id"), nullable=False),
+                   Column("classification", String(32), nullable=False),
+                   Column("severity", String(8), nullable=False),
+                   Column("state", String(16), nullable=False),
+                   Column("explanation", Text, nullable=False),
+                   Column("evidence", Text, nullable=False),  # JSON list of record hashes
+                   Column("assignee", String(254)),
+                   Column("created_at", BigInteger, nullable=False),
+                   Column("updated_at", BigInteger, nullable=False),
+                   UniqueConstraint("operation_id", "classification"))
+exception_history = Table("exception_history", metadata,
+                          Column("seq", Integer, primary_key=True, autoincrement=True), _org(),
+                          Column("exception_id", String(32), ForeignKey("exceptions.id"), nullable=False, index=True),
+                          Column("actor", String(254), nullable=False),
+                          Column("action", String(16), nullable=False),
+                          Column("detail", Text, nullable=False),
+                          Column("at", BigInteger, nullable=False))
+policies = Table("policies", metadata, _id(), _org(),
+                 Column("version", Integer, nullable=False),
+                 Column("settlement_sla_seconds", Integer, nullable=False),
+                 Column("created_at", BigInteger, nullable=False),
+                 UniqueConstraint("org_id", "version"))
+log_entries = Table("log_entries", metadata, _id(), _org(),
+                    Column("position", Integer, nullable=False),
+                    Column("tag", String(64), nullable=False),
+                    Column("record_hash", String(64), nullable=False),
+                    UniqueConstraint("org_id", "position"))
+checkpoints = Table("checkpoints", metadata, _id(), _org(),
+                    Column("size", Integer, nullable=False),
+                    Column("body", Text, nullable=False),
+                    Column("witness_receipt", Text),
+                    UniqueConstraint("org_id", "size"))
+signing_keys = Table("signing_keys", metadata,
+                     Column("public_key", String(64), primary_key=True),
+                     Column("created_at", BigInteger, nullable=False),
+                     Column("revoked_at", BigInteger))
+connector_keys = Table("connector_keys", metadata, _id(), _org(),
+                       Column("connector_id", String(32), ForeignKey("connectors.id"), nullable=False, index=True),
+                       Column("public_key", String(64), nullable=False),
+                       Column("created_at", BigInteger, nullable=False),
+                       Column("retired_at", BigInteger),
+                       Column("compromised_at", BigInteger))
+connector_settings = Table("connector_settings", metadata,
+                           Column("connector_id", String(32), ForeignKey("connectors.id"), primary_key=True), _org(),
+                           Column("authentication", String(8), nullable=False),  # ed25519 | hmac | csv
+                           Column("adapter", String(32), nullable=False),
+                           Column("secret_version", Integer, nullable=False),
+                           Column("last_success_at", BigInteger),
+                           Column("last_error_at", BigInteger),
+                           Column("last_error", String(200)),
+                           Column("error_count", Integer, nullable=False))
+user_security = Table("user_security", metadata,
+                      Column("user_id", String(32), ForeignKey("users.id"), primary_key=True), _org(),
+                      Column("totp_secret", Text),  # encrypted
+                      Column("totp_enabled", Integer, nullable=False),
+                      Column("totp_last_step", BigInteger),
+                      Column("disabled_at", BigInteger),
+                      Column("reset_hash", String(64)),
+                      Column("reset_expires", BigInteger))
