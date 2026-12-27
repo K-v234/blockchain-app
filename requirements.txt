@@ -5,3 +5,6 @@ requests
 base58
 pycryptodome
 qrcode
+fastapi
+uvicorn
+httpx
