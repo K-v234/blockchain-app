@@ -1,0 +1,24 @@
+# Local use only: bound to 127.0.0.1 without TLS.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: shadowchain
+      POSTGRES_DB: shadowchain
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shadowchain"]
+      interval: 3s
+      retries: 20
+  app:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://shadowchain:${POSTGRES_PASSWORD}@db/shadowchain
+      SHADOWCHAIN_SIGNING_KEY: ${SHADOWCHAIN_SIGNING_KEY:?set in .env}
+      INSECURE_COOKIES: "1"
+    ports: ["127.0.0.1:8000:8000"]
+volumes:
+  pgdata:
