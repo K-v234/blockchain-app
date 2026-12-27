@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<h2>Exception centre</h2>
+<p><a href="/ui/exceptions">All</a>{% for s in ["open","investigating","resolved","dismissed"] %} · <a href="/ui/exceptions?state={{ s }}">{{ s }}</a>{% endfor %}</p>
+<div class="scroll"><table><tr><th>Operation</th><th>Class</th><th>Severity</th><th>State</th><th>Assignee</th><th>Updated</th></tr>
+{% for x in items %}<tr><td><a href="/ui/exceptions/{{ x.id }}">{{ x.reference }}</a></td><td>{{ x.classification }}</td><td class="{{ x.severity }}">{{ x.severity }}</td>
+<td>{{ x.state }}</td><td>{{ x.assignee or "-" }}</td><td>{{ x.updated_at|when }}</td></tr>{% else %}<tr><td colspan="6">No exceptions.</td></tr>{% endfor %}</table></div>{% endblock %}

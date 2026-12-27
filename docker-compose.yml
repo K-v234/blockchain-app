@@ -18,7 +18,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://shadowchain:${POSTGRES_PASSWORD}@db/shadowchain
       SHADOWCHAIN_SIGNING_KEY: ${SHADOWCHAIN_SIGNING_KEY:?set in .env}
+      SHADOWCHAIN_SECRET_KEY: ${SHADOWCHAIN_SECRET_KEY:?set in .env}
       INSECURE_COOKIES: "1"
+      ALLOW_SIGNUP: "1"  # local demo only
     ports: ["127.0.0.1:8000:8000"]
 volumes:
   pgdata:

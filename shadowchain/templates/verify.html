@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block body %}<h2>Verify a proof bundle</h2>
+<p>This checks a bundle against this server's own key registry. It is a convenience, not independent verification; use <code>python -m shadowchain.verify</code> for that.</p>
+<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ who.csrf }}"><input type="file" name="file" accept=".json" required> <button>Verify</button></form>{% endblock %}

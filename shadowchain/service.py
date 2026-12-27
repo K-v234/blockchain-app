@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -10,15 +12,19 @@ import time
 import uuid
 from dataclasses import dataclass
 
+import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from cryptography.hazmat.primitives import serialization
-from sqlalchemy import insert, select, update
+from cryptography.fernet import Fernet
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from assurance.outcome import Sources
-from experiments.settlement_evidence.core import EvidenceError, canonical_json
+from experiments.settlement_evidence.core import (EvidenceError, ProviderSimulator,
+                                                  canonical_json)
 
+from . import checkpoints as cp
+from . import connectors as cx
 from . import db, evidence
 
 PERMISSIONS = {
@@ -29,6 +35,10 @@ PERMISSIONS = {
     "viewer": {"read"},
 }
 SESSION_SECONDS = 8 * 3600
+DEFAULT_SLA = 24 * 3600
+STATES = {"open": {"investigating", "resolved", "dismissed"},
+          "investigating": {"open", "resolved", "dismissed"},
+          "resolved": {"open"}, "dismissed": {"open"}}
 hasher = PasswordHasher()
 _DUMMY = hasher.hash("not-a-real-password")
 
@@ -72,13 +82,24 @@ def _log(conn, org_id, actor, action, target):
 
 
 class Service:
-    def __init__(self, engine, signing_key):
-        self.engine, self.key = engine, signing_key
+    def __init__(self, engine, signing_key, secret_key: bytes, witness=None):
+        if len(secret_key) < 32:
+            raise ValueError("secret key must be at least 32 bytes")
+        self.engine, self.key, self.master, self.witness = engine, signing_key, secret_key, witness
+        self.fernet = Fernet(base64.urlsafe_b64encode(cx.derive_secret(secret_key, "totp", "", 0)))
 
     @property
     def public_key_hex(self) -> str:
-        return self.key.public_key().public_bytes(
-            serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+        return cp.public_hex(self.key)
+
+    def register_signing_key(self):
+        k = db.signing_keys
+        with self.engine.begin() as conn:
+            row = conn.execute(select(k).where(k.c.public_key == self.public_key_hex)).first()
+            if row and row.revoked_at:
+                raise RuntimeError("the configured signing key has been revoked")
+            if not row:
+                conn.execute(insert(k).values(public_key=self.public_key_hex, created_at=int(time.time())))
 
     # --- identity
     def _new_user(self, conn, org_id, email, password, role):
@@ -109,18 +130,146 @@ class Service:
             expires_at=int(time.time()) + SESSION_SECONDS if kind == "session" else None))
         return token, token_id
 
-    def login(self, email, password) -> str:
+    def _security(self, conn, user_id, org_id):
+        t = db.user_security
+        row = conn.execute(select(t).where(t.c.user_id == user_id)).first()
+        if not row:
+            conn.execute(insert(t).values(user_id=user_id, org_id=org_id, totp_enabled=0))
+            row = conn.execute(select(t).where(t.c.user_id == user_id)).first()
+        return row
+
+    def _totp_step(self, security, code):
+        """Return the matched time step; a step cannot be used twice."""
+        totp = pyotp.TOTP(self.fernet.decrypt(security.totp_secret.encode()).decode())
+        now = int(time.time())
+        for drift in (-1, 0, 1):
+            step = now // 30 + drift
+            if hmac.compare_digest(totp.at(step * 30).encode(), str(code).encode()):
+                if security.totp_last_step is None or step > security.totp_last_step:
+                    return step
+        return None
+
+    def login(self, email, password, code="") -> str:
+        t = db.user_security
         with self.engine.begin() as conn:
             user = conn.execute(select(db.users).where(db.users.c.email == str(email).strip().lower())).first()
             try:
                 hasher.verify(user.password_hash if user else _DUMMY, str(password)[:200])
             except VerificationError:
                 user = None
+            security = self._security(conn, user.id, user.org_id) if user else None
+            if security and security.disabled_at:
+                user = None
+            if user and security.totp_enabled:
+                step = self._totp_step(security, code)
+                if step is None:
+                    user = None
+                else:
+                    conn.execute(update(t).where(t.c.user_id == user.id).values(totp_last_step=step))
             if not user:
-                raise Problem(401, "wrong email or password")
+                raise Problem(401, "wrong email, password or code")
             token, _ = self._issue(conn, user.org_id, user.role, "session", user.id)
             _log(conn, user.org_id, user.email, "session.login", user.id)
         return token
+
+    def _user_of(self, conn, actor):
+        row = conn.execute(select(db.tokens.c.user_id).where(db.tokens.c.id == actor.token_id)).scalar_one()
+        if not row:
+            raise Problem(403, "API keys cannot do this")
+        return row
+
+    def mfa_start(self, actor):
+        t = db.user_security
+        secret = pyotp.random_base32()
+        with self.engine.begin() as conn:
+            user_id = self._user_of(conn, actor)
+            if self._security(conn, user_id, actor.org_id).totp_enabled:
+                raise Problem(409, "MFA is already on")
+            conn.execute(update(t).where(t.c.user_id == user_id)
+                         .values(totp_secret=self.fernet.encrypt(secret.encode()).decode()))
+        return {"secret": secret, "uri": pyotp.TOTP(secret).provisioning_uri(name=actor.name, issuer_name="ShadowChain")}
+
+    def mfa_confirm(self, actor, code):
+        t = db.user_security
+        with self.engine.begin() as conn:
+            user_id = self._user_of(conn, actor)
+            security = self._security(conn, user_id, actor.org_id)
+            step = self._totp_step(security, code) if security.totp_secret else None
+            if step is None:
+                raise Problem(422, "wrong code")
+            conn.execute(update(t).where(t.c.user_id == user_id).values(totp_enabled=1, totp_last_step=step))
+            _log(conn, actor.org_id, actor.name, "mfa.enable", user_id)
+
+    def _managed_user(self, conn, actor, user_id):
+        actor.need("manage")
+        u = db.users
+        user = conn.execute(select(u).where(u.c.id == user_id, u.c.org_id == actor.org_id)).first()
+        if not user:
+            raise Problem(404, "not found")
+        if user.role in ("owner", "admin"):
+            actor.need("grant_admin")
+        return user
+
+    def _end_sessions(self, conn, user_id):
+        t = db.tokens
+        conn.execute(update(t).where(t.c.user_id == user_id, t.c.revoked_at.is_(None))
+                     .values(revoked_at=int(time.time())))
+
+    def disable_user(self, actor, user_id):
+        with self.engine.begin() as conn:
+            user = self._managed_user(conn, actor, user_id)
+            if user.role == "owner":
+                raise Problem(409, "an owner cannot be disabled")
+            self._security(conn, user_id, actor.org_id)
+            conn.execute(update(db.user_security).where(db.user_security.c.user_id == user_id)
+                         .values(disabled_at=int(time.time())))
+            self._end_sessions(conn, user_id)
+            _log(conn, actor.org_id, actor.name, "user.disable", user_id)
+
+    def issue_reset(self, actor, user_id):
+        """Administrator-mediated recovery: hand the one-time code to the user out of band."""
+        code = secrets.token_urlsafe(32)
+        with self.engine.begin() as conn:
+            self._managed_user(conn, actor, user_id)
+            self._security(conn, user_id, actor.org_id)
+            conn.execute(update(db.user_security).where(db.user_security.c.user_id == user_id)
+                         .values(reset_hash=_digest(code), reset_expires=int(time.time()) + 3600))
+            _log(conn, actor.org_id, actor.name, "user.reset_issued", user_id)
+        return {"reset_code": code}
+
+    def reset_password(self, code, password):
+        if not isinstance(password, str) or not 12 <= len(password) <= 200:
+            raise Problem(422, "password must be 12-200 characters")
+        t = db.user_security
+        with self.engine.begin() as conn:
+            row = conn.execute(select(t).where(t.c.reset_hash == _digest(str(code)))).first()
+            if not row or row.reset_expires < time.time() or row.disabled_at:
+                raise Problem(401, "invalid or expired code")
+            used = conn.execute(update(t).where(t.c.user_id == row.user_id, t.c.reset_hash == row.reset_hash)
+                                .values(reset_hash=None, totp_enabled=0, totp_secret=None)).rowcount
+            if not used:
+                raise Problem(401, "invalid or expired code")
+            conn.execute(update(db.users).where(db.users.c.id == row.user_id)
+                         .values(password_hash=hasher.hash(password)))
+            self._end_sessions(conn, row.user_id)
+            _log(conn, row.org_id, "recovery", "user.password_reset", row.user_id)
+
+    def list_users(self, actor):
+        actor.need("manage")
+        u, t = db.users, db.user_security
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(u.c.id, u.c.email, u.c.role, t.c.totp_enabled, t.c.disabled_at)
+                                .select_from(u.outerjoin(t, t.c.user_id == u.c.id))
+                                .where(u.c.org_id == actor.org_id).order_by(u.c.email))
+            return [dict(r._mapping) for r in rows]
+
+    def list_api_keys(self, actor):
+        actor.need("manage")
+        t = db.tokens
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(t.c.id, t.c.role, t.c.revoked_at).where(
+                t.c.org_id == actor.org_id, t.c.kind == "apikey").order_by(t.c.id))
+            return [dict(r._mapping) for r in rows]
 
     def authenticate(self, token: str) -> Actor:
         t = db.tokens
@@ -170,25 +319,90 @@ class Service:
             conn.execute(update(t).where(t.c.id == token_id).values(revoked_at=int(time.time())))
             _log(conn, actor.org_id, actor.name, "token.revoke", token_id)
 
-    # --- connectors
-    def add_connector(self, actor, name, role, operator, public_key):
+    # --- connectors and keys
+    def add_connector(self, actor, name, role, operator, public_key=None,
+                      authentication="ed25519", adapter="generic"):
         actor.need("manage")
         if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
             raise Problem(422, "name must be lowercase letters, digits, dot, underscore or hyphen")
         if role not in ("provider", "bank"):
             raise Problem(422, "role must be provider or bank")
-        if not isinstance(public_key, str) or not re.fullmatch(r"[0-9a-f]{64}", public_key):
-            raise Problem(422, "public_key must be 64 hex characters (Ed25519)")
+        if authentication not in ("ed25519", "hmac", "csv") or adapter not in cx.ADAPTERS:
+            raise Problem(422, "unknown authentication method or adapter")
         connector_id = new_id()
+        if authentication == "ed25519":
+            public_key = self._public_key(public_key)
+        else:
+            public_key = cp.public_hex(cx.attestation_key(self.master, connector_id))
         try:
             with self.engine.begin() as conn:
                 conn.execute(insert(db.connectors).values(
                     id=connector_id, org_id=actor.org_id, name=name, role=role,
                     operator=_text(operator, "operator", 64).lower(), public_key=public_key))
+                conn.execute(insert(db.connector_settings).values(
+                    connector_id=connector_id, org_id=actor.org_id, authentication=authentication,
+                    adapter=adapter, secret_version=1, error_count=0))
                 _log(conn, actor.org_id, actor.name, "connector.create", connector_id)
         except IntegrityError:
             raise Problem(409, "a connector with that name exists")
-        return {"id": connector_id}
+        result = {"id": connector_id}
+        if authentication == "hmac":
+            result["webhook_secret"] = cx.derive_secret(self.master, "webhook", connector_id, 1).hex()
+        return result
+
+    def _public_key(self, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise Problem(422, "public_key must be 64 hex characters (Ed25519)")
+        return value
+
+    def _connector(self, conn, actor, connector_id):
+        c, s = db.connectors, db.connector_settings
+        row = conn.execute(select(c, s.c.authentication, s.c.adapter, s.c.secret_version)
+                           .join(s, s.c.connector_id == c.c.id)
+                           .where(c.c.id == connector_id, c.c.org_id == actor.org_id)).first()
+        if not row:
+            raise Problem(404, "not found")
+        return row
+
+    def rotate_connector(self, actor, connector_id, public_key=None):
+        """New key or secret. The old Ed25519 key stays valid for what it already signed."""
+        actor.need("manage")
+        with self.engine.begin() as conn:
+            row = self._connector(conn, actor, connector_id)
+            result = {"id": connector_id}
+            if row.authentication == "ed25519":
+                k = db.connector_keys
+                key_id, now = new_id(), int(time.time())
+                conn.execute(update(k).where(k.c.connector_id == connector_id, k.c.retired_at.is_(None))
+                             .values(retired_at=now))
+                conn.execute(insert(k).values(id=key_id, org_id=actor.org_id, connector_id=connector_id,
+                                              public_key=self._public_key(public_key), created_at=now))
+                result["key_id"] = key_id
+            elif row.authentication == "hmac":
+                s = db.connector_settings
+                version = row.secret_version + 1
+                conn.execute(update(s).where(s.c.connector_id == connector_id).values(secret_version=version))
+                result["webhook_secret"] = cx.derive_secret(self.master, "webhook", connector_id, version).hex()
+            else:
+                raise Problem(409, "this connector has no key to rotate")
+            _log(conn, actor.org_id, actor.name, "connector.rotate", connector_id)
+        return result
+
+    def mark_compromised(self, actor, connector_id, key_id):
+        actor.need("manage")
+        k, now = db.connector_keys, int(time.time())
+        with self.engine.begin() as conn:
+            row = self._connector(conn, actor, connector_id)
+            if key_id == connector_id:  # the original key has no row yet
+                if not conn.execute(select(k.c.id).where(k.c.id == key_id)).first():
+                    conn.execute(insert(k).values(id=key_id, org_id=actor.org_id, connector_id=connector_id,
+                                                  public_key=row.public_key, created_at=0, retired_at=now))
+            done = conn.execute(update(k).where(k.c.id == key_id, k.c.connector_id == connector_id,
+                                                k.c.org_id == actor.org_id).values(compromised_at=now)).rowcount
+            if not done:
+                raise Problem(404, "not found")
+            _log(conn, actor.org_id, actor.name, "key.compromised", key_id)
+        self.refresh_exceptions(actor.org_id)
 
     def revoke_connector(self, actor, connector_id):
         actor.need("manage")
@@ -202,21 +416,64 @@ class Service:
 
     def list_connectors(self, actor):
         actor.need("read")
-        c = db.connectors
+        c, s = db.connectors, db.connector_settings
         with self.engine.connect() as conn:
-            rows = conn.execute(select(c).where(c.c.org_id == actor.org_id).order_by(c.c.name))
-            return [{k: getattr(r, k) for k in ("id", "name", "role", "operator", "public_key", "revoked_at")}
-                    for r in rows]
+            rows = conn.execute(select(c.c.id, c.c.name, c.c.role, c.c.operator, c.c.revoked_at,
+                                       s.c.authentication, s.c.adapter, s.c.last_success_at,
+                                       s.c.last_error_at, s.c.last_error, s.c.error_count)
+                                .join(s, s.c.connector_id == c.c.id)
+                                .where(c.c.org_id == actor.org_id).order_by(c.c.name))
+            return [dict(r._mapping) for r in rows]
 
     def _entries(self, conn, org_id):
-        rows = conn.execute(select(db.connectors).where(db.connectors.c.org_id == org_id))
-        return [{"provider_id": r.name, "key_id": r.id, "public_key": r.public_key, "role": r.role,
-                 "operator": r.operator} for r in rows]
+        c, s, k = db.connectors, db.connector_settings, db.connector_keys
+        keys = conn.execute(select(k).where(k.c.org_id == org_id)).all()
+        rows = conn.execute(select(c, s.c.authentication).join(s, s.c.connector_id == c.c.id)
+                            .where(c.c.org_id == org_id).order_by(c.c.name)).all()
+        entries = []
+        for r in rows:
+            own = {x.id: (x.public_key, x.compromised_at) for x in keys if x.connector_id == r.id}
+            own.setdefault(r.id, (r.public_key, None))
+            entries += [{"provider_id": r.name, "key_id": key_id, "public_key": public, "role": r.role,
+                         "operator": r.operator, "authentication": r.authentication,
+                         "compromised": bool(bad)} for key_id, (public, bad) in sorted(own.items())]
+        return entries
+
+    def key_registry(self, actor):
+        actor.need("export")
+        k = db.signing_keys
+        with self.engine.connect() as conn:
+            signing = [dict(r._mapping) for r in conn.execute(select(k).order_by(k.c.created_at))]
+            return {"signing_keys": signing, "source_keys": self._entries(conn, actor.org_id)}
 
     def trust(self, actor):
-        actor.need("export")
+        registry = self.key_registry(actor)
+        result = {"assembler_keys": [k["public_key"] for k in registry["signing_keys"] if not k["revoked_at"]],
+                  "witness_keys": [], "sources": registry["source_keys"]}
+        return result
+
+    # --- verification policy
+    def _policy(self, conn, org_id):
+        p = db.policies
+        row = conn.execute(select(p).where(p.c.org_id == org_id).order_by(p.c.version.desc()).limit(1)).first()
+        return (row.version, row.settlement_sla_seconds) if row else (1, DEFAULT_SLA)
+
+    def get_policy(self, actor):
+        actor.need("read")
         with self.engine.connect() as conn:
-            return {"assembler_public_key": self.public_key_hex, "sources": self._entries(conn, actor.org_id)}
+            version, sla = self._policy(conn, actor.org_id)
+        return {"version": version, "settlement_sla_seconds": sla}
+
+    def set_policy(self, actor, sla):
+        actor.need("manage")
+        if type(sla) is not int or not 0 <= sla <= 30 * 86400:
+            raise Problem(422, "settlement_sla_seconds must be between 0 and 30 days")
+        with self.engine.begin() as conn:
+            version = self._policy(conn, actor.org_id)[0] + 1
+            conn.execute(insert(db.policies).values(id=new_id(), org_id=actor.org_id, version=version,
+                                                    settlement_sla_seconds=sla, created_at=int(time.time())))
+            _log(conn, actor.org_id, actor.name, "policy.update", f"v{version}")
+        return {"version": version, "settlement_sla_seconds": sla}
 
     # --- operations and events
     def create_operation(self, actor, idempotency_key, reference, amount_minor, currency):
@@ -244,30 +501,111 @@ class Service:
             raise Problem(409, "reference or idempotency key already used")
         return {"id": op_id, "created": True}
 
-    def ingest(self, connector_id, receipt):
-        """Authenticated by the source signature, not by a user session."""
-        for attempt in range(5):
-            try:
-                return self._ingest(connector_id, receipt)
-            except IntegrityError:  # concurrent writer took this sequence number
-                if attempt == 4:
-                    raise Problem(503, "busy, send again")
+    def _source(self, conn, connector_id):
+        c, s = db.connectors, db.connector_settings
+        row = conn.execute(select(c, s.c.authentication, s.c.adapter, s.c.secret_version)
+                           .join(s, s.c.connector_id == c.c.id).where(c.c.id == str(connector_id))).first()
+        if not row or row.revoked_at:
+            raise Problem(401, "unknown or revoked connector")
+        return row
 
-    def _ingest(self, connector_id, receipt):
-        c, o, e = db.connectors, db.operations, db.events
+    def _health(self, connector_id, error=None):
+        s, now = db.connector_settings, int(time.time())
+        values = {"last_success_at": now} if error is None else {
+            "last_error_at": now, "last_error": error[:200], "error_count": s.c.error_count + 1}
+        with self.engine.begin() as conn:
+            conn.execute(update(s).where(s.c.connector_id == str(connector_id)).values(**values))
+
+    def ingest(self, connector_id, receipt):
+        """Ed25519 connectors: authenticated by the source's own signature."""
+        with self.engine.connect() as conn:
+            source = self._source(conn, connector_id)
+        if source.authentication != "ed25519":
+            raise Problem(401, "this connector does not accept signed receipts")
+        return self._accept(source, receipt)
+
+    def webhook(self, connector_id, body: bytes, timestamp: str, signature: str):
+        """HMAC connectors: shared-secret authentication, not third-party proof."""
+        with self.engine.connect() as conn:
+            source = self._source(conn, connector_id)
+        secret = cx.derive_secret(self.master, "webhook", source.id, source.secret_version)
+        if source.authentication != "hmac" or not cx.check_hmac(secret, timestamp, body, signature, time.time()):
+            if source.authentication == "hmac":
+                self._health(source.id, "bad signature or stale timestamp")
+            raise Problem(401, "webhook authentication failed")
+        return self._accept_payload(source, body)
+
+    def import_csv(self, actor, connector_id, content: bytes):
+        actor.need("operate")
+        with self.engine.connect() as conn:
+            source = self._connector(conn, actor, connector_id)
+        if source.authentication != "csv" or source.revoked_at:
+            raise Problem(409, "not an active CSV connector")
+        try:
+            rows = cx.parse_csv(content)
+        except EvidenceError as exc:
+            self._health(source.id, str(exc))
+            raise Problem(422, str(exc))
+        results = []
+        for number, row in enumerate(rows, start=2):
+            try:
+                results.append({"row": number, **self._accept_payload(source, json.dumps(row).encode())})
+            except Problem as exc:
+                results.append({"row": number, "accepted": False, "error": exc.message})
+        with self.engine.begin() as conn:
+            _log(conn, actor.org_id, actor.name, "csv.import",
+                 f"{connector_id[:8]}:{hashlib.sha256(content).hexdigest()}")
+        return results
+
+    def _accept_payload(self, source, body: bytes):
+        """Normalize, then attest with ShadowChain's per-connector key."""
+        adapter = "generic" if source.authentication == "csv" else source.adapter
+        try:
+            event = {**cx.normalize(adapter, body), "provider_id": source.name}
+            signer = ProviderSimulator(source.name, source.id, cx.attestation_key(self.master, source.id))
+            receipt = signer.sign_event(event)
+        except (EvidenceError, TypeError) as exc:
+            self._health(source.id, str(exc))
+            raise Problem(422, str(exc))
+        return self._accept(source, receipt)
+
+    def _accept(self, source, receipt):
+        try:
+            for attempt in range(8):
+                try:
+                    result = self._store(source, receipt)
+                    break
+                except IntegrityError:  # another writer took the sequence or log position
+                    if attempt == 7:
+                        raise Problem(503, "busy, send again")
+                    time.sleep(0.01 * attempt)
+        except Problem as exc:
+            if exc.status != 503:
+                self._health(source.id, exc.message)
+            if exc.status == 409:
+                self.refresh_exceptions(source.org_id)
+            raise
+        self._health(source.id)
+        self.refresh_exceptions(source.org_id, result.pop("operation_id"))
+        return result
+
+    def _store(self, source, receipt):
+        o, e, lg = db.operations, db.events, db.log_entries
         conflict = False
         with self.engine.begin() as conn:
-            source = conn.execute(select(c).where(c.c.id == str(connector_id))).first()
-            if not source or source.revoked_at:
-                raise Problem(401, "unknown or revoked connector")
+            entries = [x for x in self._entries(conn, source.org_id) if x["provider_id"] == source.name]
+            current = conn.execute(select(db.connector_keys.c.id).where(
+                db.connector_keys.c.connector_id == source.id,
+                db.connector_keys.c.retired_at.is_(None))).scalar() or source.id
             try:
-                sources = Sources(self._entries(conn, source.org_id))
-                payload = sources.registry.verify_receipt(receipt)
+                payload = Sources(entries).registry.verify_receipt(receipt)
                 text = canonical_json(receipt).decode()
             except (EvidenceError, TypeError, ValueError, RecursionError):
                 raise Problem(400, "invalid or untrusted receipt")
-            if receipt["key_id"] != source.id or payload["provider_id"] != source.name:
+            if payload["provider_id"] != source.name:
                 raise Problem(400, "receipt was not signed by this connector")
+            if any(x["key_id"] == receipt["key_id"] and x["compromised"] for x in entries):
+                raise Problem(400, "signing key is marked compromised")
             operation = conn.execute(select(o).where(
                 o.c.org_id == source.org_id,
                 o.c.reference == payload["payment_reference"]).with_for_update()).first()
@@ -278,56 +616,76 @@ class Service:
                 e.c.source_event_id == payload["provider_event_id"])).first()
             if earlier:
                 if json.loads(earlier.receipt)["payload"] == payload:
-                    return {"accepted": False, "duplicate": True}
+                    return {"accepted": False, "duplicate": True, "operation_id": operation.id}
                 for op_id in {earlier.operation_id, operation.id}:
                     conn.execute(insert(db.quarantine).values(
                         id=new_id(), org_id=source.org_id, operation_id=op_id, connector_id=source.id,
                         reason="a source changed an event it had already sent", receipt=text,
                         received_at=int(time.time())))
                 conflict = True
+            elif receipt["key_id"] != current:
+                raise Problem(400, "signed with a retired key")
             else:
                 last = conn.execute(select(e.c.seq, e.c.hash).where(e.c.operation_id == operation.id)
                                     .order_by(e.c.seq.desc()).limit(1)).first()
                 record = {"seq": last.seq + 1 if last else 1, "received_at": int(time.time()),
                           "receipt": json.loads(text), "prev_hash": last.hash if last else evidence.ZERO_HASH}
+                digest = evidence.record_hash(operation.reference, record)
                 conn.execute(insert(e).values(
                     id=new_id(), org_id=source.org_id, operation_id=operation.id, seq=record["seq"],
                     connector_id=source.id, source_event_id=payload["provider_event_id"], receipt=text,
-                    received_at=record["received_at"], prev_hash=record["prev_hash"],
-                    hash=evidence.record_hash(operation.reference, record)))
+                    received_at=record["received_at"], prev_hash=record["prev_hash"], hash=digest))
+                size = conn.execute(select(func.count()).select_from(lg)
+                                    .where(lg.c.org_id == source.org_id)).scalar_one()
+                conn.execute(insert(lg).values(id=new_id(), org_id=source.org_id, position=size,
+                                               tag=cp.tag(source.org_id, operation.reference),
+                                               record_hash=digest))
         if conflict:  # raised after commit so the quarantine row is kept
             raise Problem(409, "event id reused with different contents")
-        return {"accepted": True, "duplicate": False}
+        return {"accepted": True, "duplicate": False, "operation_id": operation.id}
 
-    def _load(self, conn, actor, row):
+    def _load(self, conn, org_id, row):
         e, q = db.events, db.quarantine
         records = [{"seq": r.seq, "received_at": r.received_at, "receipt": json.loads(r.receipt),
                     "prev_hash": r.prev_hash, "hash": r.hash}
                    for r in conn.execute(select(e).where(
-                       e.c.operation_id == row.id, e.c.org_id == actor.org_id).order_by(e.c.seq))]
+                       e.c.operation_id == row.id, e.c.org_id == org_id).order_by(e.c.seq))]
         rejected = sorted({r.reason for r in conn.execute(select(q.c.reason).where(
-            q.c.operation_id == row.id, q.c.org_id == actor.org_id))})
+            q.c.operation_id == row.id, q.c.org_id == org_id))})
         operation = {k: getattr(row, k) for k in ("id", "reference", "amount_minor", "currency", "created_at")}
-        return operation, records, rejected, Sources(self._entries(conn, actor.org_id))
+        return operation, records, self._entries(conn, org_id), rejected, self._policy(conn, org_id)[0]
 
-    def _view(self, operation, records, rejected, sources):
+    def _missing(self, conn, org_id, operation, records):
+        """Compare this operation with the event log: deletion must not go unnoticed."""
+        lg = db.log_entries
+        logged = set(conn.execute(select(lg.c.record_hash).where(
+            lg.c.org_id == org_id, lg.c.tag == cp.tag(org_id, operation["reference"]))).scalars())
+        return bool(logged - {r["hash"] for r in records})
+
+    def _view(self, conn, org_id, row):
+        operation, records, trust, rejected, policy = self._load(conn, org_id, row)
         try:
-            outcome = evidence.derive(operation, records, sources, rejected)
+            if self._missing(conn, org_id, operation, records):
+                raise EvidenceError("an event in the log is missing from storage")
+            outcome = evidence.derive(operation, records, trust, rejected, policy)
         except (EvidenceError, KeyError, TypeError) as exc:
-            outcome = {"status": "conflicting", "evidence_level": None, "policy": evidence.POLICY,
-                       "reasons": [f"stored evidence failed verification: {exc}"],
+            outcome = {"status": "conflicting", "evidence_level": None, "policy": f"policy-v{policy}",
+                       "reasons": [f"stored evidence failed verification: {exc}"], "tampered": True,
                        "next_step": "Stop. Investigate possible tampering."}
-        return {**operation, "outcome": outcome}
+        return {**operation, "outcome": outcome}, records
+
+    def _operation_row(self, conn, org_id, operation_id):
+        o = db.operations
+        row = conn.execute(select(o).where(o.c.id == operation_id, o.c.org_id == org_id)).first()
+        if not row:
+            raise Problem(404, "not found")
+        return row
 
     def get_operation(self, actor, operation_id):
         actor.need("read")
-        o = db.operations
         with self.engine.connect() as conn:
-            row = conn.execute(select(o).where(o.c.id == operation_id, o.c.org_id == actor.org_id)).first()
-            if not row:
-                raise Problem(404, "not found")
-            operation, records, rejected, sources = self._load(conn, actor, row)
-        return {**self._view(operation, records, rejected, sources), "records": records}
+            view, records = self._view(conn, actor.org_id, self._operation_row(conn, actor.org_id, operation_id))
+        return {**view, "records": records}
 
     def list_operations(self, actor, limit=50, offset=0):
         actor.need("read")
@@ -336,22 +694,236 @@ class Service:
             rows = conn.execute(select(o).where(o.c.org_id == actor.org_id)
                                 .order_by(o.c.created_at.desc(), o.c.id)
                                 .limit(min(max(limit, 1), 200)).offset(max(offset, 0))).all()
-            return [self._view(*self._load(conn, actor, row)) for row in rows]
+            return [self._view(conn, actor.org_id, row)[0] for row in rows]
 
     def export(self, actor, operation_id):
         actor.need("export")
-        o = db.operations
         with self.engine.begin() as conn:
-            row = conn.execute(select(o).where(o.c.id == operation_id, o.c.org_id == actor.org_id)).first()
-            if not row:
-                raise Problem(404, "not found")
-            operation, records, rejected, sources = self._load(conn, actor, row)
+            row = self._operation_row(conn, actor.org_id, operation_id)
+            operation, records, trust, rejected, policy = self._load(conn, actor.org_id, row)
             try:
-                bundle = evidence.build_bundle(operation, records, sources, rejected, self.key)
+                if self._missing(conn, actor.org_id, operation, records):
+                    raise EvidenceError("missing")
+                anchor = self._anchor(conn, actor.org_id, records, operation["reference"])
+                bundle = evidence.build_bundle(operation, records, trust, rejected, policy, self.key, anchor)
             except EvidenceError:
                 raise Problem(409, "stored evidence failed verification; export refused")
             _log(conn, actor.org_id, actor.name, "proof.export", operation_id)
         return bundle
+
+    # --- checkpoints
+    def _log_leaves(self, conn, org_id):
+        lg = db.log_entries
+        return [{"tag": r.tag, "record_hash": r.record_hash} for r in conn.execute(
+            select(lg).where(lg.c.org_id == org_id).order_by(lg.c.position))]
+
+    def _latest_checkpoint(self, conn, org_id):
+        c = db.checkpoints
+        return conn.execute(select(c).where(c.c.org_id == org_id).order_by(c.c.size.desc()).limit(1)).first()
+
+    def _anchor(self, conn, org_id, records, reference):
+        latest = self._latest_checkpoint(conn, org_id)
+        if not latest:
+            return None
+        entries = self._log_leaves(conn, org_id)[:latest.size]
+        leaves = [cp.leaf(x) for x in entries]
+        checkpoint = json.loads(latest.body)
+        k = db.signing_keys
+        if conn.execute(select(k.c.revoked_at).where(k.c.public_key == checkpoint["public_key"])).scalar():
+            return None  # create a new checkpoint under the current key
+        if len(leaves) != latest.size or cp.root(leaves).hex() != checkpoint["root"]:
+            raise EvidenceError("event log was rewritten after its checkpoint")
+        index = {x["record_hash"]: i for i, x in enumerate(entries)}
+        proofs = {r["hash"]: {"index": index[r["hash"]], "path": cp.inclusion_proof(leaves, index[r["hash"]])}
+                  for r in records if r["hash"] in index}
+        return {"checkpoint": checkpoint, "proofs": proofs,
+                "attestation": json.loads(latest.witness_receipt) if latest.witness_receipt else None}
+
+    def checkpoint(self, actor):
+        """Sign the current log head and, if configured, publish it to the witness."""
+        actor.need("export")
+        c = db.checkpoints
+        with self.engine.begin() as conn:
+            entries = self._log_leaves(conn, actor.org_id)
+            latest = self._latest_checkpoint(conn, actor.org_id)
+            leaves = [cp.leaf(x) for x in entries]
+            if latest and (latest.size > len(leaves)
+                           or cp.root(leaves[:latest.size]).hex() != json.loads(latest.body)["root"]):
+                raise Problem(409, "history no longer matches the last checkpoint")
+            same_size = bool(latest and latest.size == len(leaves))
+            if same_size and json.loads(latest.body)["public_key"] == self.public_key_hex:
+                body = json.loads(latest.body)
+            else:
+                body = cp.sign(self.key, cp.CHECKPOINT_DOMAIN, {
+                    "org_id": actor.org_id, "size": len(leaves), "root": cp.root(leaves).hex(),
+                    "created_at": int(time.time()), "public_key": self.public_key_hex})
+                if same_size:  # the signing key was rotated
+                    conn.execute(update(c).where(c.c.id == latest.id).values(body=json.dumps(body),
+                                                                             witness_receipt=None))
+                    latest = None
+                else:
+                    conn.execute(insert(c).values(id=new_id(), org_id=actor.org_id, size=len(leaves),
+                                                  body=json.dumps(body)))
+                _log(conn, actor.org_id, actor.name, "checkpoint.create", body["root"])
+        attestation = None
+        if self.witness:
+            try:
+                seen = len(self.witness.state(actor.org_id)["leaves"])
+                if seen > len(entries) or (seen == len(entries) and latest and latest.size == seen
+                                           and latest.witness_receipt):
+                    if seen > len(entries):
+                        raise EvidenceError("witness holds more events than this database")
+                    attestation = json.loads(latest.witness_receipt)
+                else:
+                    attestation = self.witness.submit(body, entries[seen:])
+            except (EvidenceError, KeyError, TypeError) as exc:
+                raise Problem(502, f"checkpoint signed but not witnessed: {exc}")
+            with self.engine.begin() as conn:
+                conn.execute(update(c).where(c.c.org_id == actor.org_id, c.c.size == body["size"])
+                             .values(witness_receipt=json.dumps(attestation)))
+        return {"checkpoint": body, "attestation": attestation}
+
+    def log_leaves(self, actor, start=0):
+        """For an external witness: tags and hashes only."""
+        actor.need("export")
+        with self.engine.connect() as conn:
+            return {"org_id": actor.org_id, "leaves": self._log_leaves(conn, actor.org_id)[max(start, 0):]}
+
+    def list_checkpoints(self, actor):
+        actor.need("read")
+        c = db.checkpoints
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(c).where(c.c.org_id == actor.org_id).order_by(c.c.size.desc()).limit(50))
+            return [{"checkpoint": json.loads(r.body),
+                     "attestation": json.loads(r.witness_receipt) if r.witness_receipt else None} for r in rows]
+
+    # --- exceptions
+    def refresh_exceptions(self, org_id, operation_id=None):
+        """Raise or reopen exceptions from current evidence. Never closes one by itself."""
+        o, x = db.operations, db.exceptions
+        query = select(o).where(o.c.org_id == org_id)
+        if operation_id:
+            query = query.where(o.c.id == operation_id)
+        try:
+            with self.engine.begin() as conn:
+                sla = self._policy(conn, org_id)[1]
+                for row in conn.execute(query).all():
+                    view, records = self._view(conn, org_id, row)
+                    found = self._classify(view["outcome"], row.created_at + sla <= time.time())
+                    self._mark_cleared(conn, org_id, row.id, view["outcome"], found)
+                    if not found:
+                        continue
+                    classification, severity = found
+                    hashes = json.dumps([r["hash"] for r in records])
+                    text = "; ".join(view["outcome"]["reasons"])
+                    old = conn.execute(select(x).where(x.c.operation_id == row.id,
+                                                       x.c.classification == classification)).first()
+                    now = int(time.time())
+                    if not old:
+                        exception_id = new_id()
+                        conn.execute(insert(x).values(
+                            id=exception_id, org_id=org_id, operation_id=row.id, classification=classification,
+                            severity=severity, state="open", explanation=text, evidence=hashes,
+                            created_at=now, updated_at=now))
+                        self._history(conn, org_id, exception_id, "system", "opened", text)
+                    elif old.evidence != hashes or old.explanation != text:
+                        state = "open" if old.state in ("resolved", "dismissed") else old.state
+                        conn.execute(update(x).where(x.c.id == old.id).values(
+                            state=state, explanation=text, evidence=hashes, updated_at=now))
+                        self._history(conn, org_id, old.id, "system",
+                                      "reopened" if state != old.state else "evidence", text)
+        except IntegrityError:
+            pass  # a concurrent refresh created the same exception
+
+    def _mark_cleared(self, conn, org_id, operation_id, outcome, found):
+        """A late record can remove the condition. A person still has to close the exception."""
+        x = db.exceptions
+        if outcome["status"] not in ("confirmed", "failed"):
+            return
+        text = f"Condition cleared: the operation is now {outcome['status']}. Close after review."
+        rows = conn.execute(select(x).where(
+            x.c.operation_id == operation_id, x.c.org_id == org_id, x.c.state.in_(["open", "investigating"]),
+            x.c.classification.in_(["missing_settlement", "no_evidence"]), x.c.explanation != text)).all()
+        for row in rows:
+            conn.execute(update(x).where(x.c.id == row.id).values(explanation=text, updated_at=int(time.time())))
+            self._history(conn, org_id, row.id, "system", "cleared", text)
+
+    def _classify(self, outcome, overdue):
+        if outcome.get("tampered"):
+            return "integrity_failure", "critical"
+        status = outcome["status"]
+        if status == "conflicting":
+            return "conflicting_evidence", "high"
+        if status == "reversed":
+            return "reversal", "medium"
+        if overdue and status == "pending":
+            return "missing_settlement", "medium"
+        if overdue and status == "unknown":
+            return "no_evidence", "low"
+        return None
+
+    def _history(self, conn, org_id, exception_id, actor, action, detail):
+        conn.execute(insert(db.exception_history).values(
+            org_id=org_id, exception_id=exception_id, actor=actor, action=action, detail=detail,
+            at=int(time.time())))
+
+    def list_exceptions(self, actor, state=""):
+        actor.need("read")
+        self.refresh_exceptions(actor.org_id)  # also catches time-based and tampering cases
+        x, o = db.exceptions, db.operations
+        query = select(x, o.c.reference).join(o, o.c.id == x.c.operation_id).where(x.c.org_id == actor.org_id)
+        if state:
+            query = query.where(x.c.state == state)
+        with self.engine.connect() as conn:
+            rows = conn.execute(query.order_by(x.c.updated_at.desc()).limit(500))
+            return [{**dict(r._mapping), "evidence": json.loads(r.evidence)} for r in rows]
+
+    def _exception_row(self, conn, org_id, exception_id):
+        x = db.exceptions
+        row = conn.execute(select(x).where(x.c.id == exception_id, x.c.org_id == org_id)).first()
+        if not row:
+            raise Problem(404, "not found")
+        return row
+
+    def get_exception(self, actor, exception_id):
+        actor.need("read")
+        h = db.exception_history
+        with self.engine.connect() as conn:
+            row = self._exception_row(conn, actor.org_id, exception_id)
+            history = [{k: getattr(r, k) for k in ("actor", "action", "detail", "at")} for r in conn.execute(
+                select(h).where(h.c.exception_id == row.id).order_by(h.c.seq))]
+        return {**dict(row._mapping), "evidence": json.loads(row.evidence), "history": history,
+                "allowed_states": sorted(STATES[row.state])}
+
+    def update_exception(self, actor, exception_id, state=None, assignee=None, note=None):
+        actor.need("operate")
+        x = db.exceptions
+        note = _text(note, "note", 2000) if note else None
+        with self.engine.begin() as conn:
+            row = self._exception_row(conn, actor.org_id, exception_id)
+            changes = {}
+            if assignee:
+                u = db.users
+                found = conn.execute(select(u.c.email).where(
+                    u.c.org_id == actor.org_id, u.c.email == str(assignee).lower(),
+                    u.c.role.in_(["owner", "admin", "operator"]))).first()
+                if not found:
+                    raise Problem(422, "assignee must be an operator or administrator here")
+                changes["assignee"] = found.email
+                self._history(conn, actor.org_id, row.id, actor.name, "assigned", found.email)
+            if state and state != row.state:
+                if state not in STATES[row.state]:
+                    raise Problem(409, f"cannot move from {row.state} to {state}")
+                if state in ("resolved", "dismissed") and not note:
+                    raise Problem(422, "a note is required to close an exception")
+                changes["state"] = state
+                self._history(conn, actor.org_id, row.id, actor.name, state, note or "")
+            elif note:
+                self._history(conn, actor.org_id, row.id, actor.name, "note", note)
+            elif not changes:
+                raise Problem(422, "nothing to change")
+            conn.execute(update(x).where(x.c.id == row.id).values(updated_at=int(time.time()), **changes))
+            _log(conn, actor.org_id, actor.name, "exception.update", row.id)
 
     def audit_log(self, actor, limit=100):
         actor.need("audit")

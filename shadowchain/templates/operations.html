@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block body %}
 <h2>Operations</h2>
+<p>Open exceptions: {% for s in ["critical","high","medium","low"] %}<span class="{{ s }}">{{ s }} {{ severity[s] }}</span> {% endfor %}· <a href="/ui/exceptions">review</a></p>
 <p><a href="/ui">All ({{ total }})</a>{% for name, n in counts.items() %} · <a href="/ui?status={{ name }}" class="{{ name }}">{{ name }} ({{ n }})</a>{% endfor %}</p>
 {% if total == 200 %}<p>Counts cover the newest 200 operations only.</p>{% endif %}
 <form method="get"><input name="q" value="{{ q }}" placeholder="Search reference"> <button>Search</button></form>
@@ -7,7 +8,4 @@
 {% for op in items %}<tr><td><a href="/ui/operations/{{ op.id }}">{{ op.reference }}</a></td><td>{{ op.amount_minor }} {{ op.currency }}</td>
 <td class="{{ op.outcome.status }}">{{ op.outcome.status }}</td><td>{{ op.outcome.evidence_level or "none" }}</td></tr>
 {% else %}<tr><td colspan="4">No operations. Create one with POST /v1/operations.</td></tr>{% endfor %}</table></div>
-<h2>Connectors</h2><div class="scroll"><table><tr><th>Name</th><th>Role</th><th>Operator</th><th>State</th></tr>
-{% for c in connectors %}<tr><td>{{ c.name }}</td><td>{{ c.role }}</td><td>{{ c.operator }}</td><td>{{ "revoked" if c.revoked_at else "active" }}</td></tr>
-{% else %}<tr><td colspan="4">No connectors yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}

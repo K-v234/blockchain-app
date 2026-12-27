@@ -1,60 +1,74 @@
-"""HTTP layer: versioned JSON API (bearer tokens) and server-rendered screens (cookie + CSRF).
+"""HTTP layer: the JSON API (bearer tokens). Screens live in web.py.
 
 Run: uvicorn --factory shadowchain.app:from_env
 """
 
 from __future__ import annotations
 
-import hmac
 import json
 import logging
 import os
 import time
 import uuid
 from collections import defaultdict, deque
-from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from fastapi import Body, Depends, FastAPI, Form, Header, Request
+from fastapi import Body, Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 
+from experiments.settlement_evidence.core import EvidenceError
+
+from . import web
 from .db import make_engine
+from .evidence import verify_bundle
 from .service import Actor, Problem, Service
 
 MAX_BODY = 16_384
+MAX_UPLOAD = 1_000_000
 log = logging.getLogger("shadowchain")
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
-def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 20) -> FastAPI:
-    app = FastAPI(title="ShadowChain Outcome Assurance", version="0.1")
-    attempts: dict[str, deque] = defaultdict(deque)  # per process
+def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 20,
+               allow_signup: bool = False, ingest_limit: int = 600) -> FastAPI:
+    app = FastAPI(title="ShadowChain Outcome Assurance", version="0.2")
+    attempts: dict[tuple, deque] = defaultdict(deque)  # per process
+    service.register_signing_key()
+
+    def limited(key, limit) -> bool:
+        seen, now = attempts[key], time.monotonic()
+        while seen and now - seen[0] > 60:
+            seen.popleft()
+        if len(seen) >= limit:
+            return True
+        seen.append(now)
+        return False
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
         request_id = uuid.uuid4().hex
         path = request.url.path
         if request.method == "POST":
+            big = path == "/v1/proofs/verify" or path.endswith(("/import", "/verify"))
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
-                if len(body) > MAX_BODY:
+                if len(body) > (MAX_UPLOAD if big else MAX_BODY):
                     return JSONResponse({"error": "request too large"}, 413)
             request._body = bytes(body)
-            if path in ("/login", "/register", "/v1/login", "/v1/organisations"):
-                seen, now = attempts[request.client.host if request.client else "?"], time.monotonic()
-                while seen and now - seen[0] > 60:
-                    seen.popleft()
-                if len(seen) >= rate_limit:
-                    return JSONResponse({"error": "too many attempts"}, 429)
-                seen.append(now)
+            client = request.client.host if request.client else "?"
+            auth = path in ("/login", "/register", "/reset", "/v1/login", "/v1/organisations", "/v1/password-reset")
+            if auth and limited(("auth", client), rate_limit):
+                return JSONResponse({"error": "too many attempts"}, 429)
+            if path.startswith(("/v1/webhooks/", "/v1/hooks/")) and limited(("ingest", client), ingest_limit):
+                return JSONResponse({"error": "too many requests"}, 429)
         response = await call_next(request)
         response.headers.update({
             "X-Request-ID": request_id, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
             "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
-        if not path.startswith("/docs"):
+        if secure_cookies:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if not path.startswith(("/docs", "/redoc")):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
         log.info(json.dumps({"id": request_id, "method": request.method,
@@ -79,28 +93,61 @@ def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 
     def ready():
         try:
             with service.engine.connect() as conn:
-                conn.execute(text("SELECT 1 FROM orgs LIMIT 1"))
+                conn.execute(text("SELECT 1 FROM signing_keys LIMIT 1"))
         except Exception:
             return JSONResponse({"ok": False}, 503)
         return {"ok": True}
 
-    # --- JSON API
+    # --- identity
     @app.post("/v1/organisations", status_code=201)
     def register(data: dict = Body(...)):
+        if not allow_signup:
+            raise Problem(403, "registration is closed")
         return {"id": service.register(data.get("organisation"), data.get("email"), data.get("password"))}
 
     @app.post("/v1/login")
     def login(data: dict = Body(...)):
-        return {"token": service.login(data.get("email"), data.get("password"))}
+        return {"token": service.login(data.get("email"), data.get("password"), data.get("code", ""))}
 
     @app.post("/v1/logout")
     def logout(who: Actor = Depends(actor)):
         service.revoke_token(who, who.token_id)
         return {"ok": True}
 
+    @app.post("/v1/mfa/start")
+    def mfa_start(who: Actor = Depends(actor)):
+        return service.mfa_start(who)
+
+    @app.post("/v1/mfa/confirm")
+    def mfa_confirm(data: dict = Body(...), who: Actor = Depends(actor)):
+        service.mfa_confirm(who, data.get("code"))
+        return {"ok": True}
+
+    @app.get("/v1/users")
+    def users(who: Actor = Depends(actor)):
+        return service.list_users(who)
+
     @app.post("/v1/users", status_code=201)
     def add_user(data: dict = Body(...), who: Actor = Depends(actor)):
         return service.add_user(who, data.get("email"), data.get("password"), data.get("role"))
+
+    @app.post("/v1/users/{user_id}/disable")
+    def disable_user(user_id: str, who: Actor = Depends(actor)):
+        service.disable_user(who, user_id)
+        return {"ok": True}
+
+    @app.post("/v1/users/{user_id}/reset")
+    def issue_reset(user_id: str, who: Actor = Depends(actor)):
+        return service.issue_reset(who, user_id)
+
+    @app.post("/v1/password-reset")
+    def password_reset(data: dict = Body(...)):
+        service.reset_password(data.get("code"), data.get("password"))
+        return {"ok": True}
+
+    @app.get("/v1/api-keys")
+    def keys(who: Actor = Depends(actor)):
+        return service.list_api_keys(who)
 
     @app.post("/v1/api-keys", status_code=201)
     def add_key(data: dict = Body(...), who: Actor = Depends(actor)):
@@ -111,6 +158,7 @@ def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 
         service.revoke_token(who, key_id)
         return {"ok": True}
 
+    # --- connectors and ingestion
     @app.get("/v1/connectors")
     def connectors(who: Actor = Depends(actor)):
         return service.list_connectors(who)
@@ -118,17 +166,37 @@ def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 
     @app.post("/v1/connectors", status_code=201)
     def add_connector(data: dict = Body(...), who: Actor = Depends(actor)):
         return service.add_connector(who, data.get("name"), data.get("role"), data.get("operator"),
-                                     data.get("public_key"))
+                                     data.get("public_key"), data.get("authentication", "ed25519"),
+                                     data.get("adapter", "generic"))
+
+    @app.post("/v1/connectors/{connector_id}/rotate")
+    def rotate(connector_id: str, data: dict = Body(default={}), who: Actor = Depends(actor)):
+        return service.rotate_connector(who, connector_id, data.get("public_key"))
+
+    @app.post("/v1/connectors/{connector_id}/keys/{key_id}/compromised")
+    def compromised(connector_id: str, key_id: str, who: Actor = Depends(actor)):
+        service.mark_compromised(who, connector_id, key_id)
+        return {"ok": True}
 
     @app.post("/v1/connectors/{connector_id}/revoke")
     def revoke_connector(connector_id: str, who: Actor = Depends(actor)):
         service.revoke_connector(who, connector_id)
         return {"ok": True}
 
+    @app.post("/v1/connectors/{connector_id}/import")
+    async def import_csv(connector_id: str, request: Request, who: Actor = Depends(actor)):
+        return service.import_csv(who, connector_id, await request.body())
+
     @app.post("/v1/webhooks/{connector_id}")
-    def webhook(connector_id: str, receipt: dict = Body(...)):
+    def signed_receipt(connector_id: str, receipt: dict = Body(...)):
         return service.ingest(connector_id, receipt)
 
+    @app.post("/v1/hooks/{connector_id}")
+    async def hmac_hook(connector_id: str, request: Request, x_timestamp: str = Header(default=""),
+                        x_signature: str = Header(default="")):
+        return service.webhook(connector_id, await request.body(), x_timestamp, x_signature)
+
+    # --- operations, exceptions, proofs
     @app.post("/v1/operations", status_code=201)
     def create_operation(data: dict = Body(...), who: Actor = Depends(actor),
                          idempotency_key: str = Header(default="")):
@@ -147,83 +215,72 @@ def create_app(service: Service, secure_cookies: bool = True, rate_limit: int = 
     def export(operation_id: str, who: Actor = Depends(actor)):
         return service.export(who, operation_id)
 
+    @app.get("/v1/exceptions")
+    def exceptions(state: str = "", who: Actor = Depends(actor)):
+        return service.list_exceptions(who, state)
+
+    @app.get("/v1/exceptions/{exception_id}")
+    def exception(exception_id: str, who: Actor = Depends(actor)):
+        return service.get_exception(who, exception_id)
+
+    @app.post("/v1/exceptions/{exception_id}")
+    def change_exception(exception_id: str, data: dict = Body(...), who: Actor = Depends(actor)):
+        service.update_exception(who, exception_id, data.get("state"), data.get("assignee"), data.get("note"))
+        return service.get_exception(who, exception_id)
+
+    @app.get("/v1/checkpoints")
+    def checkpoints(who: Actor = Depends(actor)):
+        return service.list_checkpoints(who)
+
+    @app.post("/v1/checkpoints", status_code=201)
+    def checkpoint(who: Actor = Depends(actor)):
+        return service.checkpoint(who)
+
+    @app.get("/v1/log")
+    def log_leaves(start: int = 0, who: Actor = Depends(actor)):
+        return service.log_leaves(who, start)
+
+    @app.post("/v1/proofs/verify")
+    def verify(data: dict = Body(...), who: Actor = Depends(actor)):
+        """Convenience only: this server checking its own export is not independent."""
+        try:
+            return {"valid": True, "outcome": verify_bundle(data.get("bundle"), service.trust(who),
+                                                           data.get("witness_log"))}
+        except EvidenceError as exc:
+            return {"valid": False, "error": str(exc)}
+
     @app.get("/v1/trust")
     def trust(who: Actor = Depends(actor)):
         return service.trust(who)
+
+    @app.get("/v1/keys")
+    def registry(who: Actor = Depends(actor)):
+        return service.key_registry(who)
+
+    @app.get("/v1/policy")
+    def policy(who: Actor = Depends(actor)):
+        return service.get_policy(who)
+
+    @app.post("/v1/policy")
+    def set_policy(data: dict = Body(...), who: Actor = Depends(actor)):
+        return service.set_policy(who, data.get("settlement_sla_seconds"))
 
     @app.get("/v1/audit-log")
     def audit_log(limit: int = 100, who: Actor = Depends(actor)):
         return service.audit_log(who, limit)
 
-    # --- screens
-    def page(request, name, status=200, **context):
-        return templates.TemplateResponse(request, name, context, status_code=status)
-
-    def session(request: Request) -> Actor:
-        who = service.authenticate(request.cookies.get("session", ""))
-        if not who.csrf:
-            raise Problem(401, "sign in required")
-        return who
-
-    def signed_in(token):
-        response = RedirectResponse("/ui", 303)
-        response.set_cookie("session", token, httponly=True, samesite="strict", secure=secure_cookies,
-                            max_age=8 * 3600)
-        return response
-
-    @app.get("/")
-    def root():
-        return RedirectResponse("/ui", 303)
-
-    @app.get("/login")
-    def login_page(request: Request):
-        return page(request, "login.html")
-
-    @app.post("/login")
-    def login_form(request: Request, email: str = Form(""), password: str = Form("")):
-        try:
-            return signed_in(service.login(email, password))
-        except Problem as exc:
-            return page(request, "login.html", exc.status, error=exc.message)
-
-    @app.post("/register")
-    def register_form(request: Request, organisation: str = Form(""), email: str = Form(""),
-                      password: str = Form("")):
-        try:
-            service.register(organisation, email, password)
-            return signed_in(service.login(email, password))
-        except Problem as exc:
-            return page(request, "login.html", exc.status, error=exc.message)
-
-    @app.post("/logout")
-    def logout_form(request: Request, csrf: str = Form(""), who: Actor = Depends(session)):
-        if not hmac.compare_digest(csrf.encode(), who.csrf.encode()):
-            raise Problem(403, "bad CSRF token")
-        service.revoke_token(who, who.token_id)
-        response = RedirectResponse("/login", 303)
-        response.delete_cookie("session")
-        return response
-
-    @app.get("/ui")
-    def overview(request: Request, status: str = "", q: str = "", who: Actor = Depends(session)):
-        every = service.list_operations(who, 200)
-        counts = defaultdict(int)
-        for item in every:
-            counts[item["outcome"]["status"]] += 1
-        shown = [i for i in every if (not status or i["outcome"]["status"] == status)
-                 and q.lower() in i["reference"].lower()]
-        return page(request, "operations.html", who=who, items=shown, counts=dict(counts), q=q,
-                    total=len(every), connectors=service.list_connectors(who))
-
-    @app.get("/ui/operations/{operation_id}")
-    def detail(request: Request, operation_id: str, who: Actor = Depends(session)):
-        return page(request, "operation.html", who=who, op=service.get_operation(who, operation_id))
-
+    web.attach(app, service, secure_cookies, allow_signup)
     return app
 
 
 def from_env() -> FastAPI:
+    from .witness import HttpWitness
+
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(os.environ["SHADOWCHAIN_SIGNING_KEY"]))
-    service = Service(make_engine(os.environ["DATABASE_URL"]), key)
-    return create_app(service, secure_cookies=os.environ.get("INSECURE_COOKIES") != "1")
+    url = os.environ.get("SHADOWCHAIN_WITNESS_URL")
+    service = Service(make_engine(os.environ["DATABASE_URL"]), key,
+                      bytes.fromhex(os.environ["SHADOWCHAIN_SECRET_KEY"]),
+                      HttpWitness(url) if url else None)
+    return create_app(service, secure_cookies=os.environ.get("INSECURE_COOKIES") != "1",
+                      allow_signup=os.environ.get("ALLOW_SIGNUP") == "1")
