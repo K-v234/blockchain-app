@@ -4,6 +4,8 @@
 (sorted keys, no whitespace, UTF-8).
 **Record**: SHA-256 over a domain prefix and `{reference, seq, received_at, receipt, prev_hash}`.
 **Log leaf**: `{tag, record_hash}`, tag = SHA-256([org_id, reference]). Merkle tree as RFC 6962.
+A quarantined conflicting event is also a leaf: its tag is derived from (org, reference) as a conflict
+tag and its record hash is the SHA-256 of the receipt. With the witness log, hiding one is detected.
 **Checkpoint**: signed `{org_id, size, root, created_at, public_key}`.
 **Witness attestation**: signed `{org_id, size, root, witnessed_at, witness_key}`.
 

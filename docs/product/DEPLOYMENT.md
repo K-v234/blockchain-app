@@ -18,4 +18,5 @@ it only accepts operator-signed checkpoints, but restrict network access. Back u
 ## Backup and restore
 `pg_dump -Fc "$PSQL_URL" -f backup.dump`; restore into an empty database with `pg_restore -d`.
 Keep the two keys separately: without them the restore is incomplete. After restoring, create a
-checkpoint; the witness refuses it if events were lost. A dump and restore was tested once by hand.
+checkpoint; the witness refuses it if witnessed events were lost. Events after the last backup are lost.
+`python -m scripts.restore_check` rehearses this on a throwaway cluster with synthetic data.
