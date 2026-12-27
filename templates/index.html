@@ -25,7 +25,7 @@
     <div id="walletInfo" class="mt-4 hidden">
       <p><span class="label">Address:</span> <span id="walletAddress"></span></p>
       <p><span class="label">Balance:</span> <span id="walletBalance">0.0000</span> SHD</p>
-      <a id="downloadKey" href="#" class="text-blue-400 underline">Download Private Key</a>
+      <a id="downloadKey" href="#" download="shadowchain_key.txt" class="text-blue-400 underline">Download Private Key</a>
       <a id="downloadQR" href="#" class="text-blue-400 underline ml-4">Download QR</a>
     </div>
   </div>
@@ -35,7 +35,7 @@
     <h2 class="text-2xl text-yellow-300">💸 Send SHD</h2>
     <input id="recipient" placeholder="Recipient Address" class="w-full p-2 mb-2 rounded bg-gray-700" />
     <input id="amount" type="number" step="0.0001" placeholder="Amount" class="w-full p-2 mb-2 rounded bg-gray-700" />
-    <textarea id="privKeyInput" placeholder="Paste PEM Private Key" rows="4" class="w-full p-2 mb-2 rounded bg-gray-700"></textarea>
+    <textarea id="privKeyInput" placeholder="Paste private key (hex)" rows="4" class="w-full p-2 mb-2 rounded bg-gray-700"></textarea>
     <button id="sendBtn" class="bg-yellow-400 px-4 py-2 rounded text-black">Send</button>
   </div>
 
@@ -70,6 +70,7 @@
     const ec = new elliptic.ec("secp256k1");
     const socket = io();
     let currentAddress = null;
+    const escapeHtml = v => String(v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 
     function canonicalize(value) {
       if (Array.isArray(value)) {
@@ -93,7 +94,8 @@
       document.getElementById("txPanel").classList.remove("hidden");
       document.getElementById("minePanel").classList.remove("hidden");
       document.getElementById("minerAddress").value = data.address;
-      document.getElementById("downloadKey").href = `/wallet/key/${data.address}`;
+      document.getElementById("downloadKey").href = URL.createObjectURL(new Blob(
+        [`hex: ${data.private_key_hex}\n\n${data.private_key}`], { type: "text/plain" }));
       document.getElementById("downloadQR").href = `/wallet/qr/${data.address}`;
       updateBalance();
     };
@@ -119,20 +121,22 @@
     document.getElementById("sendBtn").onclick = async () => {
       const recipient = document.getElementById("recipient").value;
       const amount = parseFloat(document.getElementById("amount").value);
-      const privKey = document.getElementById("privKeyInput").value;
+      const privKey = document.getElementById("privKeyInput").value.trim();
+      if (!/^[0-9a-fA-F]{64}$/.test(privKey)) return Swal.fire("❌ Enter the 64-character hex key");
       const utxos = await (await fetch(`/utxos/${currentAddress}`)).json();
       if (!utxos.length) return Swal.fire("❌ No UTXO available");
       const utxo = utxos[0];
 
-      const key = ec.keyFromPrivate(privKey, "pem");
+      const key = ec.keyFromPrivate(privKey, "hex");
+      const change = Math.round((utxo.amount - amount) * 10000) / 10000;
+      if (!(amount > 0) || change < 0) return Swal.fire("❌ Invalid amount");
+      const outputs = [{ address: recipient, amount }];
+      if (change > 0) outputs.push({ address: currentAddress, amount: change });
       const timestamp = Math.floor(Date.now() / 1000);
       const payload = {
         timestamp,
         vin: [{ txid: utxo.txid, vout: utxo.vout }],
-        vout: [
-          { address: recipient, amount },
-          { address: currentAddress, amount: utxo.amount - amount }
-        ]
+        vout: outputs
       };
       const msgBytes = new TextEncoder().encode(JSON.stringify(canonicalize(payload)));
       const digest = await crypto.subtle.digest("SHA-256", msgBytes);
@@ -145,10 +149,7 @@
 
       const tx = {
         vin: [{ txid: utxo.txid, vout: utxo.vout, signature, pubkey }],
-        vout: [
-          { amount, address: recipient },
-          { amount: utxo.amount - amount, address: currentAddress }
-        ],
+        vout: outputs,
         timestamp
       };
 
@@ -166,18 +167,18 @@
       if (!query) return;
 
       fetch(`/tx/${query}`).then(r => r.ok ? r.json().then(d => {
-        document.getElementById("explorerResults").innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+        document.getElementById("explorerResults").innerHTML = `<pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre>`;
       }) : fetch(`/block/hash/${query}`).then(r2 => r2.ok ? r2.json().then(d => {
-        document.getElementById("explorerResults").innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+        document.getElementById("explorerResults").innerHTML = `<pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre>`;
       }) : fetch(`/balance/${query}`).then(r3 => r3.ok ? r3.json().then(d => {
-        document.getElementById("explorerResults").innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+        document.getElementById("explorerResults").innerHTML = `<pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre>`;
       }) : Swal.fire("❌ Not found"))));
     }
 
     async function refreshLeaderboard() {
       const res = await fetch("/leaderboard");
       const data = await res.json();
-      document.getElementById("leaderboard").innerHTML = data.map(e => `<div>${e[0]}: ${e[1].toFixed(4)} SHD</div>`).join("");
+      document.getElementById("leaderboard").innerHTML = data.map(e => `<div>${escapeHtml(e[0])}: ${Number(e[1]).toFixed(4)} SHD</div>`).join("");
     }
 
     async function refreshTokenomics() {

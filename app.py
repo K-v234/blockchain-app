@@ -5,7 +5,8 @@ from flask import Flask, jsonify, request, render_template, send_file
 from flask_socketio import SocketIO, emit
 from cryptography.hazmat.primitives.asymmetric import ec, utils as asym_utils
 from cryptography.hazmat.primitives import serialization, hashes
-import hashlib, base58, json, time, io, qrcode, os
+import hashlib, base58, json, time, io, qrcode, os, threading
+from decimal import Decimal
 from collections import defaultdict
 
 app = Flask(__name__)
@@ -17,6 +18,8 @@ UTXO_FILE = "utxos.json"
 MAX_SUPPLY = 21_000_000
 INITIAL_REWARD = 50
 HALVING_INTERVAL = 100
+MAX_DECIMALS = 4
+ledger_lock = threading.RLock()
 
 # === WALLET ===
 class Wallet:
@@ -40,7 +43,25 @@ class Wallet:
     def get_address(self):
         return pubkey_to_address(self.serialize_public_key())
 
-wallets = {}
+def is_address(value):
+    if not isinstance(value, str) or not 26 <= len(value) <= 35:
+        return False
+    try:
+        raw = base58.b58decode(value)
+    except ValueError:
+        return False
+    if len(raw) != 25 or raw[0] != 0:
+        return False
+    return hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4] == raw[-4:]
+
+def parse_amount(value):
+    """Positive finite number with at most MAX_DECIMALS places, else None."""
+    if type(value) not in (int, float) or not 0 < value <= MAX_SUPPLY:
+        return None
+    amount = Decimal(str(value))
+    if amount != amount.quantize(Decimal(1).scaleb(-MAX_DECIMALS)):
+        return None
+    return amount
 
 def pubkey_to_address(pubkey_bytes):
     sha = hashlib.sha256(pubkey_bytes).digest()
@@ -56,7 +77,8 @@ def signature_message(tx):
         "vout": tx.vout,
         "timestamp": tx.timestamp
     }
-    return json.dumps(payload, sort_keys=True).encode()
+    # Compact separators match JSON.stringify in the browser.
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
 def verify_utxo_signature(tx, vin, utxo):
     try:
@@ -170,7 +192,8 @@ class Blockchain:
         return self.chain[-1]
 
     def get_reward(self):
-        return max(INITIAL_REWARD >> (len(self.chain) // HALVING_INTERVAL), 1)
+        scheduled = max(INITIAL_REWARD >> (len(self.chain) // HALVING_INTERVAL), 1)
+        return max(min(scheduled, MAX_SUPPLY - self.total_issued()), 0)
 
     def update_utxos(self, block):
         for tx in block.transactions:
@@ -181,40 +204,80 @@ class Blockchain:
                 self.utxos[f"{tx.txid}:{i}"] = {"amount": out['amount'], "address": out['address']}
 
     def validate_transaction(self, tx):
-        if not tx.vin:
+        if not isinstance(tx.vin, list) or not tx.vin:
             return False, "transaction has no inputs"
+        if not isinstance(tx.vout, list) or not tx.vout:
+            return False, "transaction has no outputs"
+        if type(tx.timestamp) is not int:
+            return False, "invalid timestamp"
+        if tx.txid != tx.calculate_txid():
+            return False, "txid does not match transaction contents"
+
+        total_out = Decimal(0)
+        for out in tx.vout:
+            if not isinstance(out, dict) or set(out) != {"amount", "address"}:
+                return False, "malformed output"
+            amount = parse_amount(out["amount"])
+            if amount is None:
+                return False, "invalid amount"
+            if not is_address(out["address"]):
+                return False, "invalid output address"
+            total_out += amount
+
+        pending = {f"{v['txid']}:{v['vout']}" for t in self.mempool for v in t.vin}
         seen_inputs = set()
+        total_in = Decimal(0)
         for vin in tx.vin:
-            if not all(k in vin for k in ("txid", "vout", "signature", "pubkey")):
+            if not isinstance(vin, dict) or set(vin) != {"txid", "vout", "signature", "pubkey"}:
                 return False, "missing signature data"
             utxo_key = f"{vin['txid']}:{vin['vout']}"
             if utxo_key in seen_inputs:
                 return False, "duplicate input"
             seen_inputs.add(utxo_key)
+            if utxo_key in pending:
+                return False, "input already spent by a pending transaction"
             utxo = self.utxos.get(utxo_key)
             if not utxo:
                 return False, "referenced utxo not found"
             if not verify_utxo_signature(tx, vin, utxo):
                 return False, "invalid signature"
+            total_in += Decimal(str(utxo["amount"]))
+        if total_out > total_in:
+            return False, "outputs exceed inputs"
         return True, None
 
+    def submit_transaction(self, tx):
+        with ledger_lock:
+            valid, error = self.validate_transaction(tx)
+            if valid:
+                self.mempool.append(tx)
+            return valid, error
+
+    def total_issued(self):
+        return sum(out["amount"] for block in self.chain for tx in block.transactions
+                   if not tx.vin for out in tx.vout)
+
     def mine_block(self, miner_addr):
-        reward = self.get_reward()
-        coinbase = Transaction([], [{"amount": reward, "address": miner_addr}])
-        block = Block(
-            len(self.chain),
-            self.get_last_block().hash,
-            [coinbase] + self.mempool[:5],
-            self.difficulty
-        )
-        while not block.hash.startswith("0" * self.difficulty):
-            block.nonce += 1
-            block.hash = block.compute_hash()
-        self.chain.append(block)
-        self.update_utxos(block)
-        self.mempool.clear()
-        self.save()
-        return block
+        with ledger_lock:
+            reward = self.get_reward()
+            # height keeps every coinbase txid unique, even within one second
+            outputs = [{"amount": reward, "address": miner_addr, "height": len(self.chain)}] if reward else []
+            coinbase = Transaction([], outputs)
+            included = self.mempool[:5]
+            block = Block(
+                len(self.chain),
+                self.get_last_block().hash,
+                [coinbase] + included,
+                self.difficulty
+            )
+            while not block.hash.startswith("0" * self.difficulty):
+                block.nonce += 1
+                block.hash = block.compute_hash()
+            self.chain.append(block)
+            self.update_utxos(block)
+            del self.mempool[:len(included)]
+            self.save()
+            return block
 
 blockchain = Blockchain()
 
@@ -224,15 +287,15 @@ def home(): return render_template("index.html")
 
 @app.route('/wallet/new')
 def wallet():
+    # The key is returned once and never stored on the server.
     w = Wallet()
-    addr = w.get_address()
-    wallets[addr] = w
-    return jsonify({"address": addr, "private_key": w.serialize_private_key()})
-
-@app.route('/wallet/key/<address>')
-def wallet_key(address):
-    if address not in wallets: return jsonify({"error": "not found"}), 404
-    return send_file(io.BytesIO(wallets[address].serialize_private_key().encode()), download_name=f"{address}_key.txt", as_attachment=True)
+    response = jsonify({
+        "address": w.get_address(),
+        "private_key": w.serialize_private_key(),
+        "private_key_hex": format(w.private_key.private_numbers().private_value, "064x"),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 @app.route('/wallet/qr/<address>')
 def wallet_qr(address):
@@ -256,17 +319,25 @@ def utxo_list(addr):
 
 @app.route('/transaction/send', methods=['POST'])
 def send():
-    tx = Transaction.from_dict(request.json)
-    is_valid, error = blockchain.validate_transaction(tx)
+    data = request.get_json(silent=True)
+    try:
+        tx = Transaction(data['vin'], data['vout'])
+        tx.timestamp = data['timestamp']
+        tx.txid = tx.calculate_txid()  # never trust a client-supplied txid
+        is_valid, error = blockchain.submit_transaction(tx)
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "malformed transaction"}), 400
     if not is_valid:
         return jsonify({"error": error}), 400
-    blockchain.mempool.append(tx)
     return jsonify({"message": "tx added", "txid": tx.txid})
 
 @app.route('/mine', methods=['POST'])
 def mine():
-    data = request.json
-    block = blockchain.mine_block(data['miner_address'])
+    data = request.get_json(silent=True)
+    address = data.get('miner_address') if isinstance(data, dict) else None
+    if not is_address(address):
+        return jsonify({"error": "invalid miner address"}), 400
+    block = blockchain.mine_block(address)
     socketio.emit("new_block", block.to_dict())
     return jsonify({"message": f"block {block.index} mined", "block": block.to_dict()})
 
@@ -300,8 +371,7 @@ def leaderboard():
 
 @app.route('/tokenomics')
 def tokenomics():
-    total = sum(v['amount'] for v in blockchain.utxos.values())
-    mined = sum(tx.vout[0]['amount'] for b in blockchain.chain for tx in b.transactions if tx.vout and tx.vout[0]['address'] == 'genesis')
+    mined = blockchain.total_issued()
     return jsonify({
         "total_mined": mined,
         "remaining": MAX_SUPPLY - mined,
