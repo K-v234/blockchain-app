@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}
+<h2>Sign in</h2><form method="post" action="/login">
+<input name="email" type="email" placeholder="Email" required> <input name="password" type="password" placeholder="Password" required>
+<input name="code" placeholder="MFA code (if on)" inputmode="numeric" autocomplete="one-time-code"> <button>Sign in</button></form>
+<h2>Use a recovery code</h2><form method="post" action="/reset"><input name="code" placeholder="Code from your administrator" required>
+<input name="password" type="password" minlength="12" placeholder="New password" required> <button>Reset password</button></form>
+{% if signup %}<h2>Create organisation</h2><form method="post" action="/register">
+<input name="organisation" placeholder="Organisation" required> <input name="email" type="email" placeholder="Your email" required>
+<input name="password" type="password" minlength="12" placeholder="Password (12+ characters)" required> <button>Create</button></form>{% endif %}
+{% endblock %}

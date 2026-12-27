@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}<h2>{{ item.classification }} <span class="{{ item.severity }}">({{ item.severity }})</span></h2>
+<p>State: <b>{{ item.state }}</b> · Assignee: {{ item.assignee or "-" }} · <a href="/ui/operations/{{ item.operation_id }}">Open operation and evidence</a></p>
+<p>{{ item.explanation }}</p><p>Linked record hashes:</p><ul>{% for h in item.evidence %}<li><code>{{ h }}</code></li>{% else %}<li>none</li>{% endfor %}</ul>
+<h3>History</h3><div class="scroll"><table>{% for h in item.history %}<tr><td>{{ h.at|when }}</td><td>{{ h.actor }}</td><td>{{ h.action }}</td><td>{{ h.detail }}</td></tr>{% endfor %}</table></div>
+{% if "operate" in can %}<form method="post"><input type="hidden" name="csrf" value="{{ who.csrf }}">
+<select name="state"><option value="">keep state</option>{% for s in item.allowed_states %}<option>{{ s }}</option>{% endfor %}</select>
+<input name="assignee" type="email" placeholder="Assign to (email)"> <input name="note" maxlength="2000" placeholder="Note (required to close)"> <button>Save</button></form>{% endif %}{% endblock %}

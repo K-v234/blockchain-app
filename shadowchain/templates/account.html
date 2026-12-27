@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<h2>Account</h2>
+{% if enrol %}<p>Add this secret to an authenticator app, then enter the code.</p><pre>{{ enrol.secret }}
+{{ enrol.uri }}</pre>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ who.csrf }}"><button name="action" value="start">Set up MFA</button></form>
+<form method="post"><input type="hidden" name="csrf" value="{{ who.csrf }}"><input name="code" inputmode="numeric" placeholder="6-digit code"> <button name="action" value="confirm">Confirm code</button></form>{% endblock %}

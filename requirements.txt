@@ -8,3 +8,10 @@ qrcode
 fastapi
 uvicorn
 httpx
+sqlalchemy
+alembic
+argon2-cffi
+jinja2
+python-multipart
+psycopg[binary]
+pyotp

@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<h2>Operations</h2>
+<p>Open exceptions: {% for s in ["critical","high","medium","low"] %}<span class="{{ s }}">{{ s }} {{ severity[s] }}</span> {% endfor %}· <a href="/ui/exceptions">review</a></p>
+<p><a href="/ui">All ({{ total }})</a>{% for name, n in counts.items() %} · <a href="/ui?status={{ name }}" class="{{ name }}">{{ name }} ({{ n }})</a>{% endfor %}</p>
+{% if total == 200 %}<p>Counts cover the newest 200 operations only.</p>{% endif %}
+{% if "operate" in can %}<form method="post" action="/ui/operations"><input type="hidden" name="csrf" value="{{ who.csrf }}">
+<input name="reference" placeholder="Payment reference" required maxlength="125"> <input name="amount_minor" inputmode="numeric" pattern="[0-9]+" placeholder="Amount in minor units" required>
+<input name="currency" placeholder="INR" required pattern="[A-Za-z]{3}" size="4"> <button>Create operation</button></form>{% endif %}
+<form method="get"><input name="q" value="{{ q }}" placeholder="Search reference"> <button>Search</button></form>
+<div class="scroll"><table><tr><th>Reference</th><th>Amount (minor units)</th><th>Status</th><th>Evidence</th></tr>
+{% for op in items %}<tr><td><a href="/ui/operations/{{ op.id }}">{{ op.reference }}</a></td><td>{{ op.amount_minor }} {{ op.currency }}</td>
+<td class="{{ op.outcome.status }}">{{ op.outcome.status }}</td><td>{{ op.outcome.evidence_level or "none" }}</td></tr>
+{% else %}<tr><td colspan="4">No operations yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

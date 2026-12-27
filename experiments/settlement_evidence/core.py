@@ -30,6 +30,8 @@ ZERO_HASH = "0" * 64
 MAX_AMOUNT_MINOR = (2**63) - 1
 EVENT_TYPES = {
     "payment.initiated",
+    "payment.authorised",
+    "payment.accepted",
     "payment.submitted",
     "payment.settled",
     "payment.failed",

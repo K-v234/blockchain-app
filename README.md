@@ -2,6 +2,8 @@
 
 ShadowChain is an independent blockchain research and engineering project.
 
+**Product slice:** [ShadowChain Outcome Assurance](shadowchain/README.md) ([status](docs/ENGINEERING_STATUS.md)). Experimental, synthetic data only.
+
 ## Research thesis
 
 Investigate whether a new Layer-1 can provide a meaningfully stronger combination of:

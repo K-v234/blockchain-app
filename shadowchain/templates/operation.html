@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<h2>{{ op.reference }}</h2><p>Requested {{ op.amount_minor }} {{ op.currency }} (minor units) on {{ op.created_at|when }}</p>
+<h3 class="{{ op.outcome.status }}">{{ op.outcome.status|upper }} · evidence {{ op.outcome.evidence_level or "none" }} · {{ op.outcome.policy }}</h3>
+<ul>{% for r in op.outcome.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+<p><b>Next step:</b> {{ op.outcome.next_step }}</p>
+<h3>Evidence (order received)</h3>
+{% for r in op.records %}<details><summary>#{{ r.seq }} · {{ r.receipt.payload.provider_id }} · {{ r.receipt.payload.event_type }} · received {{ r.received_at|when }}</summary>
+<pre>{{ r|tojson(indent=2) }}</pre></details>{% else %}<p>No evidence yet.</p>{% endfor %}
+{% if "export" in can %}<form method="post" action="/ui/operations/{{ op.id }}/export"><input type="hidden" name="csrf" value="{{ who.csrf }}"><button>Download proof bundle</button></form>
+<form method="post" action="/ui/trust"><input type="hidden" name="csrf" value="{{ who.csrf }}"><button>Download trust file</button></form>{% endif %}
+{% endblock %}

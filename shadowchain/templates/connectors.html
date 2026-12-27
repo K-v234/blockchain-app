@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}<h2>Connectors</h2>
+<div class="scroll"><table><tr><th>Name</th><th>Role</th><th>Auth</th><th>State</th><th>Last success</th><th>Errors</th><th>Actions</th></tr>
+{% for c in items %}<tr><td>{{ c.name }}<br><code>{{ c.id }}</code></td><td>{{ c.role }} / {{ c.operator }}</td><td>{{ c.authentication }} ({{ c.adapter }})</td>
+<td>{{ "revoked" if c.revoked_at else "active" }}</td><td>{{ c.last_success_at|when }}</td><td>{{ c.error_count }}{% if c.last_error %}: {{ c.last_error }} ({{ c.last_error_at|when }}){% endif %}</td>
+<td>{% if not c.revoked_at %}{% if c.authentication == "csv" and "operate" in can %}<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ who.csrf }}"><input type="hidden" name="id" value="{{ c.id }}"><input type="file" name="file" accept=".csv"><button name="action" value="import">Import</button></form>{% endif %}
+{% if "manage" in can %}<form method="post"><input type="hidden" name="csrf" value="{{ who.csrf }}"><input type="hidden" name="id" value="{{ c.id }}">
+{% if c.authentication != "csv" %}{% if c.authentication == "ed25519" %}<input name="public_key" placeholder="New public key">{% endif %}<button name="action" value="rotate">Rotate</button>{% endif %}
+<input name="key_id" placeholder="Key id"><button name="action" value="compromised">Mark compromised</button><button name="action" value="revoke">Revoke</button></form>{% endif %}{% endif %}</td></tr>
+{% else %}<tr><td colspan="7">No connectors yet.</td></tr>{% endfor %}</table></div>
+{% if "manage" in can %}<h3>Add connector</h3><form method="post"><input type="hidden" name="csrf" value="{{ who.csrf }}">
+<input name="name" placeholder="name" required> <select name="role"><option>provider</option><option>bank</option></select> <input name="operator" placeholder="Operating company" required>
+<select name="authentication"><option>ed25519</option><option>hmac</option><option>csv</option></select> <select name="adapter"><option>generic</option><option>synthetic-psp</option></select>
+<input name="public_key" placeholder="Ed25519 public key (ed25519 only)" size="50"> <button name="action" value="create">Add</button></form>{% endif %}{% endblock %}
