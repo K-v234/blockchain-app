@@ -122,7 +122,7 @@ def main() -> int:
         finally:
             pg("pg_ctl", "-D", data, "-m", "immediate", "stop")
     print(f"OK: {sum(map(len, before.values()))} rows identical, {len(ids)} operations verified before and "
-          f"after restore, {len(witness_log["leaves"])} witnessed events, lost-event case detected")
+          f"after restore, {len(witness_log['leaves'])} witnessed events, lost-event case detected")
     return 0
 
 
